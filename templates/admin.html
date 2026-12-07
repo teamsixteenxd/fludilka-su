@@ -26,6 +26,9 @@
       <tr><td>Последняя копия</td><td>{{ health.last_backup or 'ещё не создавалась' }}</td></tr>
       <tr><td>Автобэкапы</td><td>{{ 'включены' if health.auto_backup else 'выключены' }}, каждые {{ health.interval_hours }} ч</td></tr>
       <tr><td>Папка копий</td><td>{{ health.backup_dir }}</td></tr>
+      {% if health.mirror_dir %}
+      <tr><td>Зеркало копий</td><td>{{ health.mirror_dir }}</td></tr>
+      {% endif %}
     </table>
   </div>
 </div>

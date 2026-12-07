@@ -290,6 +290,11 @@ def healthz():
     return {"status": "ok", "app": "fludilka.su", "year": 2007}
 
 
+@app.get("/offline")
+def offline_page(request: Request):
+    return render(request, "offline.html", user=None)
+
+
 # ---------------------------------------------------------------------------
 # Главная и стена
 # ---------------------------------------------------------------------------
@@ -305,9 +310,16 @@ def index(request: Request):
     per_page = 40
     with database.db() as conn:
         viewer_id = user["id"] if user else 0
+        ignored = _ignored_ids(conn, viewer_id)
+        ignored_filter = (
+            " AND w.author_id NOT IN ({})".format(",".join("?" for _ in ignored))
+            if ignored
+            else "")
+        ignored_params = tuple(ignored)
         total = conn.execute(
             """SELECT COUNT(*) AS c FROM wall_posts
-               WHERE owner_id IS NULL OR owner_id = author_id"""
+               WHERE owner_id IS NULL OR owner_id = author_id""" + ignored_filter,
+            ignored_params,
         ).fetchone()["c"]
         posts = conn.execute(
             """SELECT w.*, u.username, u.avatar, u.rating AS author_rating,
@@ -315,12 +327,12 @@ def index(request: Request):
                       (SELECT COUNT(*) FROM wall_likes l WHERE l.post_id = w.id) AS likes,
                       EXISTS(SELECT 1 FROM wall_likes l
                              WHERE l.post_id = w.id AND l.user_id = ?) AS liked
-               FROM wall_posts w
-               JOIN users u ON u.id = w.author_id
-               LEFT JOIN users o ON o.id = w.owner_id
-               WHERE w.owner_id IS NULL OR w.owner_id = w.author_id
-               ORDER BY w.id DESC LIMIT ? OFFSET ?""",
-            (viewer_id, per_page, (page - 1) * per_page),
+                FROM wall_posts w
+                JOIN users u ON u.id = w.author_id
+                LEFT JOIN users o ON o.id = w.owner_id
+                WHERE w.owner_id IS NULL OR w.owner_id = w.author_id""" + ignored_filter + """
+                ORDER BY w.id DESC LIMIT ? OFFSET ?""",
+            (viewer_id, *ignored_params, per_page, (page - 1) * per_page),
         ).fetchall()
         best_posts = conn.execute(
             """SELECT w.*, u.username, u.avatar, u.rating AS author_rating,

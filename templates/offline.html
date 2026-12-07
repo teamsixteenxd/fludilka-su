@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Офлайн — Флудилка.su{% endblock %}
+{% block content %}
+
+<div class="panel">
+  <div class="panel-head">Вы офлайн</div>
+  <div class="panel-body">
+    <p>Интернет-соединение потеряно. Флудилка временно доступна только в ограниченном режиме.</p>
+    <p>Подключитесь к сети, чтобы снова писать посты, читать форум и общаться.</p>
+    <button type="button" class="btn btn-primary" onclick="location.reload()">Попробовать снова</button>
+  </div>
+</div>
+
+{% endblock %}

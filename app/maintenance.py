@@ -25,6 +25,8 @@ UPLOAD_DIR = Path(utils.UPLOAD_DIR)
 KEEP = int(os.environ.get("FLUDILKA_BACKUP_KEEP", "14"))
 INTERVAL_HOURS = max(1, int(os.environ.get("FLUDILKA_BACKUP_HOURS", "24")))
 DISABLED = os.environ.get("FLUDILKA_DISABLE_BACKUP", "").lower() in ("1", "true", "yes")
+MIRROR_DIR = Path(os.environ.get("FLUDILKA_BACKUP_MIRROR_DIR", "")) if os.environ.get("FLUDILKA_BACKUP_MIRROR_DIR") else None
+MIRROR_KEEP = int(os.environ.get("FLUDILKA_BACKUP_MIRROR_KEEP", "7"))
 
 _lock = asyncio.Lock()
 
@@ -66,6 +68,26 @@ def _make_backup_sync() -> Path | None:
             old.unlink()
         except OSError:
             pass
+
+    # Зеркалируем последнюю копию во внешнюю папку, если настроена.
+    if MIRROR_DIR is not None:
+        latest = _latest_backup()
+        if latest is not None:
+            try:
+                MIRROR_DIR.mkdir(parents=True, exist_ok=True)
+                mirror_target = MIRROR_DIR / latest.name
+                if not mirror_target.exists():
+                    shutil.copy2(latest, mirror_target)
+                # Очищаем старые копии в зеркале.
+                mirror_files = sorted(MIRROR_DIR.glob("fludilka_backup_*.zip"), key=lambda p: p.stat().st_mtime)
+                for old in mirror_files[:-MIRROR_KEEP]:
+                    try:
+                        old.unlink()
+                    except OSError:
+                        pass
+            except OSError:
+                log.exception("Не удалось зеркалировать резервную копию")
+
     log.info("Создана резервная копия %s", target.name)
     return target
 
@@ -104,6 +126,7 @@ def disk_health() -> dict:
         "disk_total": usage.total,
         "disk_free": usage.free,
         "backup_dir": str(BACKUP_DIR),
+        "mirror_dir": str(MIRROR_DIR) if MIRROR_DIR else "",
         "last_backup": latest.name if latest else "",
         "auto_backup": not DISABLED,
         "interval_hours": INTERVAL_HOURS,

@@ -1,0 +1,22 @@
+{
+  "name": "Флудилка.su",
+  "short_name": "Флудилка",
+  "description": "Форум образца 2007 года — треп, музыка, творчество и бункер админа.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#2c2c2c",
+  "theme_color": "#45688E",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/static/img/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/static/img/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

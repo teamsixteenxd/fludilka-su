@@ -1,0 +1,19 @@
+version: "3.8"
+
+services:
+  fludilka:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data
+      - ./backups:/app/backups
+      - ./uploads:/app/uploads
+    environment:
+      - FLUDILKA_DB_PATH=/app/data/fludilka.db
+      - FLUDILKA_UPLOADS_DIR=/app/uploads
+      - FLUDILKA_BACKUP_DIR=/app/backups
+      - FLUDILKA_DISABLE_BACKUP=0
+      - FLUDILKA_BACKUP_HOURS=24
+      - FLUDILKA_BACKUP_KEEP=14
+    restart: unless-stopped
