@@ -181,6 +181,7 @@ async def not_found_handler(request: Request, _exc):
 
 
 @app.get("/healthz")
+@app.get("/health")
 def healthz():
     return {"status": "ok", "app": "fludilka.su", "year": 2007}
 
