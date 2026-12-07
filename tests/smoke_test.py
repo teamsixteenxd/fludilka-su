@@ -221,6 +221,13 @@ def main():
     check('class="post-ref"' in posted.body, "ссылка >>1 работает")
     check('class="bb-link"' in posted.body, "автоссылка работает")
 
+    own_wall_text = "Запись у себя на стене, но видна всем"
+    own_wall = user.post_form("/wall/post", {"text": own_wall_text, "wall": username})
+    check(own_wall.status == 200, "пост на своей стене")
+    common_after = user.get("/")
+    check(own_wall_text in common_after.body, "своя запись видна на общей стене")
+    check("→ на стене" in common_after.body, "на общей стене отмечен владелец записи")
+
     print("\n[4] Граффити и голосовое")
     graffiti = user.upload("/api/graffiti", {}, "graffiti.png", PNG_1X1)
     check(graffiti.status == 200, "PNG-граффити загружено")

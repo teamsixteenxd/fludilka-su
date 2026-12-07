@@ -205,7 +205,7 @@ def index(request: Request):
                FROM wall_posts w
                JOIN users u ON u.id = w.author_id
                LEFT JOIN users o ON o.id = w.owner_id
-               WHERE w.owner_id IS NULL
+               WHERE w.owner_id IS NULL OR w.owner_id = w.author_id
                ORDER BY w.id DESC LIMIT 40""",
             (viewer_id,),
         ).fetchall()
