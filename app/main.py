@@ -2074,10 +2074,10 @@ def search_page(request: Request):
                     (fts, hidden_ok),
                 ).fetchall()
                 results["users"] = conn.execute(
-                    """SELECT id, username, avatar, status FROM fts_users f
+                    """SELECT u.id, u.username, u.avatar, u.status FROM fts_users f
                        JOIN users u ON u.id = f.rowid
                        WHERE fts_users MATCH ?
-                       ORDER BY username LIMIT 20""",
+                       ORDER BY u.username LIMIT 20""",
                     (fts,),
                 ).fetchall()
                 results["audio"] = conn.execute(
