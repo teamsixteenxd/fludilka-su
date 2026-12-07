@@ -2163,7 +2163,7 @@ def _fts_query(query: str) -> str:
 def tags_page(request: Request):
     user = auth.get_current_user(request)
     with database.db() as conn:
-        tags = get_all_tags(conn)
+        tags = database.get_all_tags(conn)
     return render(request, "tags.html", user=user, tags=tags)
 
 
