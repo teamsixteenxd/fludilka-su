@@ -5,8 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Флудилка.su — ламповый форум{% endblock %}</title>
   <link rel="icon" type="image/svg+xml" href="/static/img/favicon.svg">
-  <link rel="alternate" type="application/rss+xml" title="Флудилка: стена" href="/rss/wall.xml">
-  <link rel="alternate" type="application/rss+xml" title="Флудилка: форум" href="/rss/forum.xml">
   <link rel="stylesheet" href="/static/css/main.css">
   <script>
     {% if user %}
@@ -103,7 +101,6 @@
         {% if user and (user.konami_used or user.is_admin) %}
           <a href="/forum/s/bunker" class="nav-secret {{ 'active' if path.endswith('/bunker') }}">☠ Бункер админа</a>
         {% endif %}
-        <div class="nav-rss"><a href="/rss/wall.xml">RSS стены</a> · <a href="/rss/forum.xml">RSS форума</a></div>
       </nav>
 
       <div class="side-box">

@@ -6,10 +6,10 @@ import re
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timedelta
 from urllib.parse import quote
-from xml.sax.saxutils import escape as xml_escape
+
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import JSONResponse, RedirectResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -1803,68 +1803,6 @@ def random_post():
     if row is None:
         return redirect("/")
     return redirect(f"/#wall-{row['id']}")
-
-
-def _rss_document(title: str, link: str, description: str, items: list[str]) -> Response:
-    body = (
-        '<?xml version="1.0" encoding="UTF-8"?>\n'
-        '<rss version="2.0"><channel>'
-        f"<title>{xml_escape(title)}</title>"
-        f"<link>{xml_escape(link)}</link>"
-        f"<description>{xml_escape(description)}</description>"
-        + "".join(items)
-        + "</channel></rss>"
-    )
-    return Response(content=body, media_type="application/rss+xml; charset=utf-8")
-
-
-@app.get("/rss/wall.xml")
-def rss_wall(request: Request):
-    with database.db() as conn:
-        rows = conn.execute(
-            """SELECT w.id, w.text, w.created_at, u.username
-               FROM wall_posts w JOIN users u ON u.id = w.author_id
-               ORDER BY w.id DESC LIMIT 30"""
-        ).fetchall()
-    base = str(request.base_url).rstrip("/")
-    items = []
-    for row in rows:
-        title = f"{row['username']}: {row['text'][:70] or 'запись на стене'}"
-        items.append(
-            "<item>"
-            f"<title>{xml_escape(title)}</title>"
-            f"<link>{xml_escape(base + '/#wall-' + str(row['id']))}</link>"
-            f"<guid>{xml_escape(base + '/#wall-' + str(row['id']))}</guid>"
-            f"<pubDate>{xml_escape(row['created_at'])}</pubDate>"
-            f"<description>{xml_escape(row['text'])}</description>"
-            "</item>"
-        )
-    return _rss_document("Флудилка.su — общая стена", base + "/", "Свежие записи", items)
-
-
-@app.get("/rss/forum.xml")
-def rss_forum(request: Request):
-    with database.db() as conn:
-        rows = conn.execute(
-            """SELECT t.id, t.title, t.bumped_at, u.username, s.title AS section
-               FROM forum_threads t JOIN users u ON u.id = t.author_id
-               JOIN forum_sections s ON s.id = t.section_id
-               WHERE s.is_hidden = 0 ORDER BY t.bumped_at DESC LIMIT 30"""
-        ).fetchall()
-    base = str(request.base_url).rstrip("/")
-    items = []
-    for row in rows:
-        link = base + f"/forum/thread/{row['id']}"
-        items.append(
-            "<item>"
-            f"<title>{xml_escape(row['title'])}</title>"
-            f"<link>{xml_escape(link)}</link>"
-            f"<guid>{xml_escape(link)}</guid>"
-            f"<pubDate>{xml_escape(row['bumped_at'])}</pubDate>"
-            f"<description>{xml_escape(row['section'] + ' · ' + row['username'])}</description>"
-            "</item>"
-        )
-    return _rss_document("Флудилка.su — форум", base + "/forum", "Свежие темы", items)
 
 
 # ---------------------------------------------------------------------------
