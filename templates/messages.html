@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import avatar %}
+{% from "macros.html" import avatar, pager, bb_toolbar %}
 {% block title %}Письма — Флудилка.su{% endblock %}
 {% block content %}
 
@@ -11,7 +11,14 @@
         <a href="/messages?box=inbox" class="{{ 'active' if box == 'inbox' }}">Входящие <span class="tab-count">{{ counts.inbox }}</span>{% if counts.unread %}<span class="tab-unread">{{ counts.unread }} новых</span>{% endif %}</a>
         <a href="/messages?box=sent" class="{{ 'active' if box == 'sent' }}">Исходящие <span class="tab-count">{{ counts.sent }}</span></a>
       </div>
-      <a href="/messages/new" class="btn btn-primary">Написать письмо</a>
+      <div class="mail-actions">
+        {% if counts.unread and box == 'inbox' %}
+          <form action="/messages/read-all" method="post" class="inline">
+            <button type="submit" class="btn btn-mini">Прочитать всё</button>
+          </form>
+        {% endif %}
+        <a href="/messages/new" class="btn btn-primary">Написать письмо</a>
+      </div>
     </div>
 
     {% if letters %}
@@ -36,6 +43,7 @@
               <td>
                 <a href="/messages/{{ letter.id }}" class="mail-subject">{{ letter.subject }}</a>
                 {% if box == 'inbox' and not letter.is_read %}<span class="tag-new">не прочитано</span>{% endif %}
+                {% if box == 'sent' %}<span class="tag-{{ 'new' if letter.is_read else 'muted' }}">{{ 'прочитано' if letter.is_read else 'не прочитано' }}</span>{% endif %}
               </td>
               <td class="col-last muted">{{ letter.created_at|dt }}</td>
             </tr>
@@ -47,6 +55,7 @@
         {% if box == 'sent' %}Ты ещё никому не писал. Почтальон скучает.{% else %}Входящих нет. Тишина, как в интернете 2007-го после полуночи.{% endif %}
       </div>
     {% endif %}
+    {{ pager(page, pages, '/messages?box=' ~ box) }}
   </div>
 
 {% elif mode == 'view' %}
@@ -65,6 +74,9 @@
       <a class="btn" href="/messages">← К ящику</a>
       <a class="btn btn-primary"
          href="/messages/new?to={{ letter.sender_name if letter.sender_id != user.id else letter.recipient_name }}&subject={{ ('Re: ' ~ letter.subject)|urlencode }}">Ответить</a>
+      <form action="/messages/{{ letter.id }}/delete" method="post" class="inline" data-confirm="Удалить письмо из своего ящика?">
+        <button type="submit" class="linklike danger">удалить</button>
+      </form>
     </div>
   </div>
 
@@ -82,6 +94,7 @@
           <span>Тема</span>
           <input type="text" name="subject" maxlength="150" value="{{ subject }}" required placeholder="О чём письмо?">
         </label>
+        {{ bb_toolbar() }}
         <label class="field">
           <span>Текст письма (BB-коды поддерживаются)</span>
           <textarea name="body" rows="10" maxlength="20000" required placeholder="Здравствуй, ламповый человек..."></textarea>

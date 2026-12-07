@@ -8,19 +8,20 @@
   /* ----------------------------- тема ---------------------------------- */
 
   var themeBtn = document.getElementById('theme-toggle');
+  var THEMES = ['classic', 'night', 'pink', 'green'];
 
   function updateThemeLabel(theme) {
     if (!themeBtn) return;
     var label = themeBtn.querySelector('.theme-toggle-label');
-    if (label) {
-      label.textContent = theme === 'night' ? 'Классика 2007' : 'Ночной андеграунд';
-    }
+    if (label) label.textContent = 'Сменить тему · ' + theme;
   }
 
   if (themeBtn) {
-    updateThemeLabel(root.getAttribute('data-theme'));
+    updateThemeLabel(root.getAttribute('data-theme') || 'classic');
     themeBtn.addEventListener('click', function () {
-      var next = root.getAttribute('data-theme') === 'night' ? 'classic' : 'night';
+      var current = root.getAttribute('data-theme') || 'classic';
+      var index = THEMES.indexOf(current);
+      var next = THEMES[(index + 1) % THEMES.length];
       root.setAttribute('data-theme', next);
       try { localStorage.setItem('fludilka_theme', next); } catch (e) {}
       updateThemeLabel(next);
@@ -485,6 +486,93 @@
       .then(function () { button.dataset.busy = '0'; });
   });
 
+  /* ------------------------- BB-коды и смайлы --------------------------- */
+
+  function insertAtCursor(textarea, text, closeTag) {
+    if (!textarea) return;
+    var start = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : textarea.value.length;
+    var end = typeof textarea.selectionEnd === 'number' ? textarea.selectionEnd : textarea.value.length;
+    var selected = textarea.value.slice(start, end);
+    var insertion = closeTag ? text + selected + closeTag : text;
+    textarea.value = textarea.value.slice(0, start) + insertion + textarea.value.slice(end);
+    var caret = start + insertion.length;
+    if (closeTag && selected) caret = start + text.length + selected.length;
+    textarea.focus();
+    textarea.selectionStart = textarea.selectionEnd = caret;
+  }
+
+  document.querySelectorAll('[data-bb-toolbar]').forEach(function (toolbar) {
+    var form = toolbar.closest('form');
+    var textarea = form ? form.querySelector('textarea') : null;
+    toolbar.addEventListener('click', function (event) {
+      var button = event.target.closest('[data-bb], [data-bb-smiley]');
+      if (!button) return;
+      event.preventDefault();
+      if (button.dataset.bbSmiley) {
+        insertAtCursor(textarea, button.dataset.bbSmiley, '');
+      } else {
+        insertAtCursor(textarea, button.dataset.bb || '', button.dataset.bbClose || '');
+      }
+    });
+  });
+
+  /* ------------------------- жалобы ------------------------------------ */
+
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest('[data-report-type]');
+    if (!button) return;
+    event.preventDefault();
+    if (!FLUDILKA.user) {
+      window.location.href = '/login';
+      return;
+    }
+    var reason = window.prompt('Что не так с этим сообщением? Опиши коротко:');
+    if (!reason) return;
+    var form = document.createElement('form');
+    form.method = 'post';
+    form.action = '/report';
+    [
+      ['target_type', button.dataset.reportType],
+      ['target_id', button.dataset.reportId],
+      ['reason', reason]
+    ].forEach(function (pair) {
+      var input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = pair[0];
+      input.value = pair[1];
+      form.appendChild(input);
+    });
+    document.body.appendChild(form);
+    form.submit();
+  });
+
+  /* ------------------------- лайтбокс ---------------------------------- */
+
+  var lightbox = document.createElement('div');
+  lightbox.className = 'lightbox';
+  lightbox.hidden = true;
+  lightbox.innerHTML = '<button type="button" class="lightbox-close" aria-label="Закрыть">×</button><img alt="">';
+  document.body.appendChild(lightbox);
+  var lightboxImg = lightbox.querySelector('img');
+  var lightboxClose = lightbox.querySelector('.lightbox-close');
+
+  function closeLightbox() {
+    lightbox.hidden = true;
+    lightboxImg.removeAttribute('src');
+  }
+
+  document.addEventListener('click', function (event) {
+    var link = event.target.closest('[data-lightbox]');
+    if (!link) return;
+    event.preventDefault();
+    lightboxImg.src = link.dataset.lightbox || link.getAttribute('href');
+    lightbox.hidden = false;
+  });
+  lightboxClose.addEventListener('click', closeLightbox);
+  lightbox.addEventListener('click', function (event) {
+    if (event.target === lightbox) closeLightbox();
+  });
+
   /* ------------------------- Konami-код -------------------------------- */
 
   var KONAMI = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'b', 'a'];
@@ -573,6 +661,9 @@
   var secretClose = document.getElementById('secret-close');
   if (secretClose) secretClose.addEventListener('click', hideSecret);
   document.addEventListener('keydown', function (event) {
-    if (event.key === 'Escape') hideSecret();
+    if (event.key === 'Escape') {
+      hideSecret();
+      closeLightbox();
+    }
   });
 })();

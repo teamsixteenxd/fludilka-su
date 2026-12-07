@@ -4,10 +4,10 @@ import datetime
 import os
 import secrets
 
-from fastapi import Request, Response
+from fastapi import HTTPException, Request, Response
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
-from . import database
+from . import database, security
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SECRET_PATH = os.path.join(BASE_DIR, ".session_secret")
@@ -37,6 +37,14 @@ _serializer = URLSafeTimedSerializer(SECRET_KEY, salt="fludilka.su.session.v1")
 
 class AuthRequired(Exception):
     """Выбрасывается зависимостью, если действие требует входа."""
+
+
+class Banned(Exception):
+    """Пользователь забанен и не может писать."""
+
+    def __init__(self, reason: str = ""):
+        super().__init__(reason)
+        self.reason = reason
 
 
 def make_token(user_id: int) -> str:
@@ -88,20 +96,30 @@ def get_current_user(request: Request):
 
 
 async def require_user(request: Request):
-    """FastAPI-dependency: пускает только авторизованных."""
+    """FastAPI-dependency: пускает только авторизованных и не забаненных."""
     user = get_current_user(request)
     if user is None:
         raise AuthRequired()
+    if user["is_banned"]:
+        raise Banned(user["ban_reason"] or "Аккаунт заблокирован администратором.")
     return user
 
 
-def login_response(response: Response, user_id: int) -> Response:
+async def require_admin(request: Request):
+    user = await require_user(request)
+    if not user["is_admin"]:
+        raise HTTPException(status_code=403)
+    return user
+
+
+def login_response(response: Response, user_id: int, request: Request | None = None) -> Response:
     response.set_cookie(
         COOKIE_NAME,
         make_token(user_id),
         max_age=MAX_AGE,
         httponly=True,
         samesite="lax",
+        secure=bool(request is not None and security.is_https(request)),
         path="/",
     )
     return response

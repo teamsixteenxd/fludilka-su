@@ -1,3 +1,30 @@
+{% macro bb_toolbar() -%}
+<div class="bb-toolbar" data-bb-toolbar>
+  <button type="button" class="bb-btn" data-bb="[b]" title="Жирный">B</button>
+  <button type="button" class="bb-btn" data-bb="[i]" title="Курсив"><i>I</i></button>
+  <button type="button" class="bb-btn" data-bb="[u]" title="Подчёркнутый"><u>U</u></button>
+  <button type="button" class="bb-btn" data-bb="[s]" title="Зачёркнутый"><s>S</s></button>
+  <button type="button" class="bb-btn" data-bb="[quote]" data-bb-close="[/quote]" title="Цитата">❝</button>
+  <button type="button" class="bb-btn" data-bb="[spoiler]" data-bb-close="[/spoiler]" title="Спойлер">Спойлер</button>
+  <button type="button" class="bb-btn" data-bb="[color=red]" data-bb-close="[/color]" title="Красный">Цвет</button>
+  <button type="button" class="bb-btn" data-bb-smiley=":)" title="Смайл">:)</button>
+  <button type="button" class="bb-btn" data-bb-smiley=";)" title="Подмигивание">;)</button>
+  <button type="button" class="bb-btn" data-bb-smiley=":D" title="Смех">:D</button>
+  <button type="button" class="bb-btn" data-bb-smiley=":(" title="Грусть">:(</button>
+  <button type="button" class="bb-btn" data-bb-smiley=":-*" title="Поцелуй">:-*</button>
+</div>
+{%- endmacro %}
+
+{% macro pager(page, pages, base) -%}
+{% if pages > 1 %}
+<div class="pager">
+  {% if page > 1 %}<a class="btn btn-mini" href="{{ base }}{{ '&' if '?' in base else '?' }}page={{ page - 1 }}">← Назад</a>{% endif %}
+  <span class="pager-info">Страница {{ page }} из {{ pages }}</span>
+  {% if page < pages %}<a class="btn btn-mini" href="{{ base }}{{ '&' if '?' in base else '?' }}page={{ page + 1 }}">Дальше →</a>{% endif %}
+</div>
+{% endif %}
+{%- endmacro %}
+
 {% macro avatar(u, cls='') -%}
   {% if u.avatar %}
     <img src="{{ u.avatar }}" alt="{{ u.username }}" class="avatar {{ cls }}">
@@ -22,11 +49,12 @@
     {% endif %}
     {% if post.photo %}
       <div class="wall-photo">
-        <a href="{{ post.photo }}" target="_blank" rel="noopener">
+        <a href="{{ post.photo }}" data-lightbox="{{ post.photo }}" title="Фото от {{ post.username }}">
           <img src="{{ post.photo }}" alt="Фото от {{ post.username }}" loading="lazy">
         </a>
       </div>
     {% endif %}
+    {% if post.album %}<div class="album-tag">альбом: {{ post.album }}</div>{% endif %}
     {% if post.graffiti %}
       <div class="wall-graffiti">
         <img src="{{ post.graffiti }}" alt="Граффити от {{ post.username }}" loading="lazy">
@@ -47,10 +75,16 @@
       <a class="wall-foot-link" href="/profile/{{ post.username }}">профиль</a>
       <span class="wall-dot">·</span>
       <span class="wall-id">#{{ post.id }}</span>
+      {% if post.edited_at %}<span class="edited-mark" title="Изменено {{ post.edited_at|dt }}">изменено</span>{% endif %}
+      {% if me and (me.id == post.author_id or me.is_admin) %}
+        <a class="wall-foot-link" href="/wall/{{ post.id }}/edit">редактировать</a>
+      {% endif %}
       {% if me and (me.id == post.author_id or me.id == post.owner_id or me.is_admin) %}
         <form action="/wall/{{ post.id }}/delete" method="post" class="inline" data-confirm="Удалить эту запись?">
           <button type="submit" class="linklike danger">удалить</button>
         </form>
+      {% elif me %}
+        <button type="button" class="linklike muted-link" data-report-type="wall" data-report-id="{{ post.id }}">пожаловаться</button>
       {% endif %}
     </div>
   </div>
@@ -67,6 +101,7 @@
       <span>{% if target %}Запись на стене {{ target }}{% else %}Новая запись на общей стене{% endif %}</span>
     </div>
   </div>
+  {{ bb_toolbar() }}
   <textarea name="text" rows="4" maxlength="5000" class="wall-textarea"
             placeholder="Что нового? Поддерживаются BB-коды: [b], [i], [quote], [spoiler]..."></textarea>
   <div class="wall-tools">
@@ -81,6 +116,7 @@
   </div>
   <div class="wall-photo-meta">
     <span class="wall-photo-name" data-photo-name>Фото до 12 МБ — сожмётся в WebP</span>
+    <label class="album-input">Альбом: <input type="text" name="album" maxlength="60" placeholder="например, 2007"></label>
     <img class="wall-photo-preview" data-photo-preview alt="Предпросмотр" hidden>
   </div>
 

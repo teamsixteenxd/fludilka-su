@@ -562,7 +562,7 @@ def reset_database():
             path.unlink()
     database.init_db()
     print("База пересоздана.")
-    print("Демо-вход: admin / admin123")
+    print(f"Пароли записаны в {database.CREDENTIALS_PATH}")
 
 
 # ---------------------------------------------------------------------------

@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Флудилка.su — ламповый форум{% endblock %}</title>
   <link rel="icon" type="image/svg+xml" href="/static/img/favicon.svg">
+  <link rel="alternate" type="application/rss+xml" title="Флудилка: стена" href="/rss/wall.xml">
+  <link rel="alternate" type="application/rss+xml" title="Флудилка: форум" href="/rss/forum.xml">
   <link rel="stylesheet" href="/static/css/main.css">
   <script>
     {% if user %}
@@ -12,7 +14,7 @@
     {% else %}
       try {
         var savedTheme = localStorage.getItem('fludilka_theme');
-        if (savedTheme === 'night' || savedTheme === 'classic') {
+        if (['night', 'classic', 'pink', 'green'].indexOf(savedTheme) !== -1) {
           document.documentElement.setAttribute('data-theme', savedTheme);
         }
       } catch (e) {}
@@ -32,6 +34,8 @@
         {% if user %}
           <a class="header-me" href="/profile/{{ user.username }}">{{ user.username }}</a>
           <a class="header-mail" href="/messages">✉ Письма{% if unread %}<span class="badge">{{ unread }}</span>{% endif %}</a>
+          <a class="header-mail" href="/notifications">🔔 Уведомления{% if notifications_unread %}<span class="badge">{{ notifications_unread }}</span>{% endif %}</a>
+          <a class="header-mail" href="/friends">👥 Друзья{% if friend_requests %}<span class="badge">{{ friend_requests }}</span>{% endif %}</a>
           <form action="/logout" method="post" class="inline">
             <button type="submit" class="linklike header-exit">выход</button>
           </form>
@@ -73,6 +77,10 @@
     <aside class="sidebar">
       <nav class="nav">
         <div class="nav-title">Меню</div>
+        <form action="/search" method="get" class="side-search">
+          <input type="search" name="q" placeholder="Поиск по Флудилке" maxlength="100" aria-label="Поиск">
+          <button type="submit" class="btn btn-mini">Найти</button>
+        </form>
         {% if user %}
           <a href="/profile" class="{{ 'active' if path.startswith('/profile') }}">Моя страница</a>
         {% else %}
@@ -83,10 +91,19 @@
         <a href="/forum" class="{{ 'active' if path.startswith('/forum') }}">Форум</a>
         <a href="/audio" class="{{ 'active' if path.startswith('/audio') }}">Аудиозаписи</a>
         <a href="/messages" class="{{ 'active' if path.startswith('/messages') }}">Письма (ЛС){% if unread %}<span class="nav-badge">{{ unread }}</span>{% endif %}</a>
+        {% if user %}
+          <a href="/friends" class="{{ 'active' if path.startswith('/friends') }}">Друзья{% if friend_requests %}<span class="nav-badge">{{ friend_requests }}</span>{% endif %}</a>
+          <a href="/notifications" class="{{ 'active' if path.startswith('/notifications') }}">Уведомления{% if notifications_unread %}<span class="nav-badge">{{ notifications_unread }}</span>{% endif %}</a>
+        {% endif %}
+        <a href="/polls" class="{{ 'active' if path.startswith('/polls') }}">Опросы</a>
         <a href="/settings" class="{{ 'active' if path.startswith('/settings') }}">Настройки</a>
+        {% if user and user.is_admin %}
+          <a href="/admin" class="{{ 'active' if path.startswith('/admin') }}">⚙ Админка</a>
+        {% endif %}
         {% if user and (user.konami_used or user.is_admin) %}
           <a href="/forum/s/bunker" class="nav-secret {{ 'active' if path.endswith('/bunker') }}">☠ Бункер админа</a>
         {% endif %}
+        <div class="nav-rss"><a href="/rss/wall.xml">RSS стены</a> · <a href="/rss/forum.xml">RSS форума</a></div>
       </nav>
 
       <div class="side-box">
@@ -111,7 +128,7 @@
         <div class="side-title">Оформление</div>
         <div class="side-body">
           <button type="button" class="theme-toggle" id="theme-toggle">
-            <span class="theme-toggle-label">{{ 'Ночной андеграунд' if theme == 'classic' else 'Классика 2007' }}</span>
+            <span class="theme-toggle-label">Сменить тему</span>
             <span class="theme-toggle-hint">переключить тему</span>
           </button>
         </div>
@@ -164,7 +181,8 @@
   window.FLUDILKA = {
     user: {% if user %}{"id": {{ user.id }}, "username": {{ user.username|tojson }}}{% else %}null{% endif %},
     theme: {{ theme|tojson }},
-    unread: {{ unread }}
+    unread: {{ unread }},
+    notifications: {{ notifications_unread }}
   };
 </script>
 <script src="/static/js/app.js" defer></script>

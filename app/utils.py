@@ -12,6 +12,9 @@ from PIL import Image, ImageOps
 
 from .storage import UPLOAD_DIR
 
+# Не даём распаковать «бомбу» из пикселей: 40 Мп достаточно для фото.
+Image.MAX_IMAGE_PIXELS = 40_000_000
+
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 SLOGANS = [
@@ -223,7 +226,11 @@ def save_image_upload(
 
     try:
         image = Image.open(BytesIO(data))
+        if image.width * image.height > Image.MAX_IMAGE_PIXELS:
+            raise ValueError("Слишком большая картинка по пикселям. Уменьши её и попробуй снова.")
         image.load()
+    except ValueError:
+        raise
     except Exception:
         raise ValueError("Это не картинка или формат не поддерживается. Нужен PNG, JPG, GIF или WEBP.")
 

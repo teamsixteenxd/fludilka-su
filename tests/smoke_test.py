@@ -21,6 +21,7 @@ from PIL import Image
 
 BASE = os.environ.get("FLUDILKA_URL", "http://127.0.0.1:8000")
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ADMIN_PASSWORD = os.environ.get("FLUDILKA_TEST_ADMIN_PASSWORD", "admin123")
 
 
 def _database_path() -> str:
@@ -329,7 +330,7 @@ def main():
     check(subject in user.get("/messages?box=sent").body, "письмо в исходящих")
 
     admin = Client()
-    login = admin.post_form("/login", {"username": "admin", "password": "admin123"})
+    login = admin.post_form("/login", {"username": "admin", "password": ADMIN_PASSWORD})
     check(login.status == 200, "вход админа")
     inbox = admin.get("/messages?box=inbox")
     check(subject in inbox.body, "письмо пришло админу")
@@ -356,7 +357,7 @@ def main():
     konami = user.post_json("/api/konami", {})
     check(konami.status == 200 and konami.json().get("ok"), "Konami принят")
     rating_after = db_one("SELECT rating FROM users WHERE username = ?", (username,))["rating"]
-    check(abs((rating_after - rating_before) - 50) < 0.01, "+50% к рейтингу")
+    check(abs((rating_after - rating_before) - 50) < 0.01, "+50 к рейтингу")
     check("Бункер админа" in user.get("/forum").body, "бункер появился в форуме")
     bunker = user.get("/forum/s/bunker")
     check(bunker.status == 200, "бункер открывается")

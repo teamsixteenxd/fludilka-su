@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% from "macros.html" import wall_post, wall_form %}
+{% from "macros.html" import wall_post, wall_form, pager %}
 {% block title %}Флудилка.su — общая стена{% endblock %}
 {% block content %}
 
 <div class="panel">
-  <div class="panel-head">Общая стена <span class="panel-head-note">включая записи со своих стен</span></div>
+  <div class="panel-head">Общая стена <span class="panel-head-note">включая записи со своих стен{% if new_wall %} · {{ new_wall }} новых{% endif %}</span></div>
   <div class="panel-body welcome-body">
     <div class="welcome-text">
       <b>Добро пожаловать на Флудилку.su!</b>
@@ -38,6 +38,27 @@
   </div>
 {% endif %}
 
+{% if best_posts %}
+<div class="panel">
+  <div class="panel-head">Лучшее за неделю <span class="panel-head-note">по лайкам</span></div>
+  <div class="panel-body best-posts">
+    {% for post in best_posts %}
+      {{ wall_post(post, user) }}
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+{% if latest_poll %}
+<div class="panel poll-preview">
+  <div class="panel-head">Опрос <span class="panel-head-note">глас народа</span></div>
+  <div class="panel-body">
+    <div class="poll-question">{{ latest_poll.question }}</div>
+    <a href="/polls" class="btn btn-mini">Голосовать →</a>
+  </div>
+</div>
+{% endif %}
+
 <div class="feed-title">Последние записи</div>
 <div class="wall-feed">
   {% for post in posts %}
@@ -46,6 +67,7 @@
     <div class="empty-block">На стене пока тихо. Будь первым, кто напишет в 2026-м.</div>
   {% endfor %}
 </div>
+{{ pager(page, pages, '/') }}
 
 {% if top_photos %}
 <div class="panel photo-strip">
@@ -53,7 +75,7 @@
   <div class="panel-body">
     <div class="photo-strip-grid">
       {% for photo in top_photos %}
-        <a class="photo-thumb" href="{{ photo.photo }}" target="_blank" rel="noopener"
+        <a class="photo-thumb" href="{{ photo.photo }}" data-lightbox="{{ photo.photo }}"
            title="{{ photo.username }} · {{ photo.created_at|ago }}">
           <img src="{{ photo.photo }}" alt="Фото от {{ photo.username }}" loading="lazy">
         </a>

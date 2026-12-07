@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "macros.html" import bb_toolbar %}
+{% block title %}Редактирование — Флудилка.su{% endblock %}
+{% block content %}
+
+{% if kind == 'wall' %}
+  {% set form_action = '/wall/' ~ item.id ~ '/edit' %}
+  {% set back_url = '/profile/' ~ (item.owner_username if item.owner_id else item.username) ~ '#wall-' ~ item.id %}
+  {% set heading = 'Редактировать запись' %}
+{% elif kind == 'forum_post' %}
+  {% set form_action = '/forum/post/' ~ item.id ~ '/edit' %}
+  {% set back_url = '/forum/thread/' ~ item.thread_id ~ '#post-' ~ item.id %}
+  {% set heading = 'Редактировать сообщение' %}
+{% else %}
+  {% set form_action = '/forum/thread/' ~ item.id ~ '/edit' %}
+  {% set back_url = '/forum/thread/' ~ item.id %}
+  {% set heading = 'Редактировать тему' %}
+{% endif %}
+
+<div class="breadcrumb"><a href="{{ back_url }}">← назад</a> <span>→</span> {{ heading }}</div>
+
+<div class="panel">
+  <div class="panel-head">{{ heading }}</div>
+  <div class="panel-body">
+    <form action="{{ form_action }}" method="post" class="settings-form">
+      {% if kind == 'thread' %}
+        <label class="field">
+          <span>Заголовок темы</span>
+          <input type="text" name="title" maxlength="120" minlength="3" required value="{{ item.title }}">
+        </label>
+      {% else %}
+        {{ bb_toolbar() }}
+        <label class="field">
+          <span>Текст</span>
+          <textarea name="text" rows="10" maxlength="{{ 5000 if kind == 'wall' else 20000 }}" required>{{ item.text }}</textarea>
+        </label>
+        {% if kind == 'wall' %}
+          <label class="field">
+            <span>Альбом (необязательно)</span>
+            <input type="text" name="album" maxlength="60" value="{{ item.album or '' }}" placeholder="например, 2007">
+          </label>
+        {% endif %}
+      {% endif %}
+      <div class="reply-foot">
+        <a class="btn" href="{{ back_url }}">Отмена</a>
+        <button type="submit" class="btn btn-primary">Сохранить</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% endblock %}

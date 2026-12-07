@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% from "macros.html" import avatar %}
+{% block title %}Уведомления — Флудилка.su{% endblock %}
+{% block content %}
+
+<div class="panel">
+  <div class="panel-head">
+    Уведомления
+    <span class="panel-head-note">события, которые ты мог пропустить</span>
+  </div>
+  <div class="panel-body">
+    {% if notes %}
+      <div class="notify-list">
+        {% for note in notes %}
+          <div class="notify-item {{ 'notify-unread' if not note.is_read }}">
+            <div class="notify-avatar">
+              {% if note.actor_name %}
+                {{ avatar({'username': note.actor_name, 'avatar': note.actor_avatar}, 'avatar-40') }}
+              {% else %}
+                <span class="notify-system">★</span>
+              {% endif %}
+            </div>
+            <div class="notify-main">
+              {% if note.url %}
+                <a class="notify-text" href="{{ note.url }}">{{ note.text }}</a>
+              {% else %}
+                <span class="notify-text">{{ note.text }}</span>
+              {% endif %}
+              <span class="notify-time" title="{{ note.created_at|dt }}">{{ note.created_at|ago }}</span>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+      <form action="/notifications/read" method="post" class="notify-actions">
+        <button type="submit" class="btn btn-mini">Отметить всё прочитанным</button>
+      </form>
+    {% else %}
+      <div class="empty-block">Пока тихо. Хочешь событий — напиши кому-нибудь письмо или ответь на форуме.</div>
+    {% endif %}
+  </div>
+</div>
+
+{% endblock %}

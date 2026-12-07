@@ -25,6 +25,8 @@
         <select name="theme">
           <option value="classic" {{ 'selected' if user.theme == 'classic' }}>Классика 2007 (светлая)</option>
           <option value="night" {{ 'selected' if user.theme == 'night' }}>Ночной Андеграунд (тёмная)</option>
+          <option value="pink" {{ 'selected' if user.theme == 'pink' }}>Розовый глянец (2007)</option>
+          <option value="green" {{ 'selected' if user.theme == 'green' }}>Зелёный терминал (Matrix)</option>
         </select>
       </label>
       <button type="submit" class="btn btn-primary">Сохранить</button>
@@ -84,6 +86,9 @@
     </table>
     <div class="muted settings-secret-hint">
       Говорят, если набрать Konami-код на любой странице, откроется что-то секретное.
+    </div>
+    <div class="settings-rss">
+      RSS: <a href="/rss/wall.xml">стена</a> · <a href="/rss/forum.xml">форум</a>
     </div>
   </div>
 </div>

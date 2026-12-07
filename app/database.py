@@ -5,6 +5,7 @@
 
 import datetime
 import os
+import secrets
 import sqlite3
 from contextlib import contextmanager
 
@@ -13,6 +14,7 @@ from passlib.context import CryptContext
 from .storage import DB_PATH, ensure_dirs
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CREDENTIALS_PATH = os.path.join(BASE_DIR, ".credentials.txt")
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
@@ -66,7 +68,11 @@ CREATE TABLE IF NOT EXISTS users (
     rating REAL NOT NULL DEFAULT 100,
     theme TEXT NOT NULL DEFAULT 'classic',
     is_admin INTEGER NOT NULL DEFAULT 0,
+    is_banned INTEGER NOT NULL DEFAULT 0,
+    ban_reason TEXT NOT NULL DEFAULT '',
     konami_used INTEGER NOT NULL DEFAULT 0,
+    last_forum_seen TEXT NOT NULL DEFAULT '',
+    last_wall_seen TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     last_seen TEXT NOT NULL
 );
@@ -79,6 +85,8 @@ CREATE TABLE IF NOT EXISTS wall_posts (
     graffiti TEXT NOT NULL DEFAULT '',
     audio TEXT NOT NULL DEFAULT '',
     photo TEXT NOT NULL DEFAULT '',
+    album TEXT NOT NULL DEFAULT '',
+    edited_at TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
 );
 
@@ -104,6 +112,7 @@ CREATE TABLE IF NOT EXISTS forum_threads (
     author_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     title TEXT NOT NULL,
     is_pinned INTEGER NOT NULL DEFAULT 0,
+    is_closed INTEGER NOT NULL DEFAULT 0,
     views INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     bumped_at TEXT NOT NULL
@@ -114,6 +123,7 @@ CREATE TABLE IF NOT EXISTS forum_posts (
     thread_id INTEGER NOT NULL REFERENCES forum_threads(id) ON DELETE CASCADE,
     author_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     text TEXT NOT NULL,
+    edited_at TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
 );
 
@@ -134,7 +144,62 @@ CREATE TABLE IF NOT EXISTS messages (
     subject TEXT NOT NULL,
     body TEXT NOT NULL,
     is_read INTEGER NOT NULL DEFAULT 0,
+    deleted_by_sender INTEGER NOT NULL DEFAULT 0,
+    deleted_by_recipient INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    kind TEXT NOT NULL,
+    text TEXT NOT NULL,
+    url TEXT NOT NULL DEFAULT '',
+    is_read INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS reports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    reporter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    target_type TEXT NOT NULL,
+    target_id INTEGER NOT NULL,
+    reason TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS friendships (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    friend_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at TEXT NOT NULL,
+    UNIQUE(user_id, friend_id)
+);
+
+CREATE TABLE IF NOT EXISTS polls (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    question TEXT NOT NULL,
+    is_closed INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS poll_options (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    poll_id INTEGER NOT NULL REFERENCES polls(id) ON DELETE CASCADE,
+    text TEXT NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS poll_votes (
+    poll_id INTEGER NOT NULL REFERENCES polls(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    option_id INTEGER NOT NULL REFERENCES poll_options(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (poll_id, user_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_wall_owner ON wall_posts(owner_id, id);
@@ -142,6 +207,10 @@ CREATE INDEX IF NOT EXISTS idx_wall_likes_post ON wall_likes(post_id);
 CREATE INDEX IF NOT EXISTS idx_threads_section ON forum_threads(section_id, bumped_at);
 CREATE INDEX IF NOT EXISTS idx_posts_thread ON forum_posts(thread_id, id);
 CREATE INDEX IF NOT EXISTS idx_messages_recipient ON messages(recipient_id, id);
+CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, is_read, id);
+CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status, id);
+CREATE INDEX IF NOT EXISTS idx_friendships_user ON friendships(user_id, status);
+CREATE INDEX IF NOT EXISTS idx_poll_options ON poll_options(poll_id, sort_order);
 """
 
 SECTIONS = [
@@ -167,17 +236,51 @@ def _seed_sections(conn: sqlite3.Connection) -> None:
         )
 
 
+def _write_credentials(entries) -> None:
+    """Пишет локальный файл с паролями, чтобы не светить их в README."""
+    lines = [
+        "# Флудилка.su — локальные пароли. Не коммить и не публиковать.",
+        "# Файл создан автоматически при первом запуске базы.",
+        "",
+    ]
+    for username, password in entries:
+        lines.append(f"{username}: {password}")
+    try:
+        with open(CREDENTIALS_PATH, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(lines) + "\n")
+        try:
+            os.chmod(CREDENTIALS_PATH, 0o600)
+        except OSError:
+            pass
+    except OSError:
+        pass
+
+
 def _seed_demo(conn: sqlite3.Connection) -> None:
-    """Наполняет пустую базу демо-жизнью. Пароли: admin123 / 123456."""
+    """Наполняет пустую базу демо-жизнью.
+
+    Пароли генерируются случайно и сохраняются в .credentials.txt рядом с
+    проектом. Для тестов можно задать FLUDILKA_SEED_ADMIN_PASSWORD и
+    FLUDILKA_SEED_DEMO_PASSWORD.
+    """
     if conn.execute("SELECT COUNT(*) AS c FROM users").fetchone()["c"] > 0:
         return
 
+    admin_password = os.environ.get("FLUDILKA_SEED_ADMIN_PASSWORD") or secrets.token_urlsafe(12)
+    demo_password = os.environ.get("FLUDILKA_SEED_DEMO_PASSWORD") or secrets.token_urlsafe(10)
+
     demo_users = [
-        ("admin", "admin123", "Слежу за порядком с 2007 года. Не флудите — забаню.", 150, 1, "classic"),
-        ("KrivoyGraf", "123456", "Рисую мышкой. Без мышки — не рисую.", 112, 0, "classic"),
-        ("DJ_Vint", "123456", "Плёнка, винил и ночные рейвы. Nightcore — это диагноз.", 127, 0, "night"),
-        ("Lena2007", "123456", "Верните мой 2007-й!!!", 104, 0, "classic"),
+        ("admin", admin_password, "Слежу за порядком с 2007 года. Не флудите — забаню.", 150, 1, "classic"),
+        ("KrivoyGraf", demo_password, "Рисую мышкой. Без мышки — не рисую.", 112, 0, "classic"),
+        ("DJ_Vint", demo_password, "Плёнка, винил и ночные рейвы. Nightcore — это диагноз.", 127, 0, "night"),
+        ("Lena2007", demo_password, "Верните мой 2007-й!!!", 104, 0, "classic"),
     ]
+    _write_credentials([
+        ("admin", admin_password),
+        ("KrivoyGraf", demo_password),
+        ("DJ_Vint", demo_password),
+        ("Lena2007", demo_password),
+    ])
 
     ids = {}
     for i, (name, password, status, rating, is_admin, theme) in enumerate(demo_users):
@@ -334,11 +437,47 @@ def _seed_demo(conn: sqlite3.Connection) -> None:
 
 def _migrate_schema(conn: sqlite3.Connection) -> None:
     """Аккуратно добавляет новые колонки в старые базы."""
-    columns = {
-        row["name"] for row in conn.execute("PRAGMA table_info(wall_posts)").fetchall()
+    additions = {
+        "wall_posts": {
+            "photo": "TEXT NOT NULL DEFAULT ''",
+            "album": "TEXT NOT NULL DEFAULT ''",
+            "edited_at": "TEXT NOT NULL DEFAULT ''",
+        },
+        "users": {
+            "is_banned": "INTEGER NOT NULL DEFAULT 0",
+            "ban_reason": "TEXT NOT NULL DEFAULT ''",
+            "last_forum_seen": "TEXT NOT NULL DEFAULT ''",
+            "last_wall_seen": "TEXT NOT NULL DEFAULT ''",
+        },
+        "forum_threads": {
+            "is_closed": "INTEGER NOT NULL DEFAULT 0",
+        },
+        "forum_posts": {
+            "edited_at": "TEXT NOT NULL DEFAULT ''",
+        },
+        "messages": {
+            "deleted_by_sender": "INTEGER NOT NULL DEFAULT 0",
+            "deleted_by_recipient": "INTEGER NOT NULL DEFAULT 0",
+        },
     }
-    if "photo" not in columns:
-        conn.execute("ALTER TABLE wall_posts ADD COLUMN photo TEXT NOT NULL DEFAULT ''")
+    for table, columns in additions.items():
+        existing = {
+            row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()
+        }
+        for name, ddl in columns.items():
+            if name not in existing:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
+
+
+def notify(conn: sqlite3.Connection, user_id: int, actor_id: int | None, kind: str, text: str, url: str = "") -> None:
+    """Создаёт уведомление, не уведомляя пользователя о своих же действиях."""
+    if not user_id or (actor_id and int(actor_id) == int(user_id)):
+        return
+    conn.execute(
+        """INSERT INTO notifications (user_id, actor_id, kind, text, url, is_read, created_at)
+           VALUES (?, ?, ?, ?, ?, 0, ?)""",
+        (user_id, actor_id, kind, text, url, now_str()),
+    )
 
 
 def init_db() -> None:

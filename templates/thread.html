@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import avatar %}
+{% from "macros.html" import avatar, pager, bb_toolbar %}
 {% block title %}{{ thread.title }} — Форум Флудилки{% endblock %}
 {% block content %}
 
@@ -13,13 +13,20 @@
   <div class="panel-head">
     {{ thread.title }}
     {% if thread.is_hidden %}<span class="tag-secret">бункер</span>{% endif %}
+    {% if thread.is_pinned %}<span class="tag-pin">закреплено</span>{% endif %}
+    {% if thread.is_closed %}<span class="tag-closed">закрыто</span>{% endif %}
   </div>
   <div class="panel-body thread-meta">
     Автор: <a href="/profile/{{ thread.author_name }}">{{ thread.author_name }}</a>
     · создано {{ thread.created_at|dt }}
     · просмотров: {{ thread.views }}
-    · ответов: {{ posts|length - 1 }}
+    · сообщений: {{ total_posts }}
     <span class="thread-bump-note">(при новом ответе тема поднимается наверх)</span>
+    {% if user and (user.id == thread.author_id or user.is_admin) %}
+      <span class="thread-admin-links">
+        · <a href="/forum/thread/{{ thread.id }}/edit">редактировать тему</a>
+      </span>
+    {% endif %}
   </div>
 </div>
 
@@ -33,14 +40,24 @@
     </div>
     <div class="forum-post-body">
       <div class="forum-post-head">
-        <span class="post-num">#{{ loop.index }} <a class="post-anchor" href="#post-{{ p.id }}" title="Ссылка на этот пост">#{{ p.id }}</a></span>
-        <span class="post-date">{{ p.created_at|dt }} <span class="muted">({{ p.created_at|ago }})</span></span>
+        <span class="post-num">#{{ (page - 1) * 40 + loop.index }} <a class="post-anchor" href="#post-{{ p.id }}" title="Ссылка на этот пост">#{{ p.id }}</a></span>
+        <span class="post-date">{{ p.created_at|dt }} <span class="muted">({{ p.created_at|ago }})</span>{% if p.edited_at %} · <span class="edited-mark" title="{{ p.edited_at|dt }}">изменено</span>{% endif %}</span>
       </div>
       <div class="bb forum-post-text">{{ p.text|bbcode|safe }}</div>
       <div class="forum-post-foot">
         <button type="button" class="linklike quote-btn" data-post-id="{{ p.id }}">цитировать</button>
         <span class="wall-dot">·</span>
         <a class="linklike" href="#post-{{ p.id }}">ссылка</a>
+        {% if user and (user.id == p.author_id or user.is_admin) %}
+          <span class="wall-dot">·</span>
+          <a class="linklike" href="/forum/post/{{ p.id }}/edit">редактировать</a>
+          <form action="/forum/post/{{ p.id }}/delete" method="post" class="inline" data-confirm="Удалить сообщение?">
+            <button type="submit" class="linklike danger">удалить</button>
+          </form>
+        {% elif user %}
+          <span class="wall-dot">·</span>
+          <button type="button" class="linklike muted-link" data-report-type="forum_post" data-report-id="{{ p.id }}">пожаловаться</button>
+        {% endif %}
       </div>
     </div>
   </article>
@@ -48,11 +65,18 @@
   <div class="empty-block">В теме почему-то нет сообщений. Мистика 2007-го.</div>
 {% endfor %}
 
-{% if user %}
+{{ pager(page, pages, '/forum/thread/' ~ thread.id) }}
+
+{% if thread.is_closed and (not user or not user.is_admin) %}
+  <div class="panel">
+    <div class="panel-body empty-block">Тема закрыта. Новые ответы запрещены — как в приличном обществе.</div>
+  </div>
+{% elif user %}
   <div class="panel" id="reply">
     <div class="panel-head">Ответить в тему</div>
     <div class="panel-body">
       <form action="/forum/thread/{{ thread.id }}/reply" method="post" class="thread-form">
+        {{ bb_toolbar() }}
         <textarea id="reply-text" name="text" rows="6" maxlength="20000" required
                   placeholder="Твой ответ... Чтобы процитировать пост, нажми «цитировать» под ним."></textarea>
         <div class="reply-foot">

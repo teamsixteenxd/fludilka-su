@@ -13,7 +13,26 @@
       <div class="profile-name-row">
         <h1 class="profile-name">{{ profile_user.username }}</h1>
         {% if profile_user.is_admin %}<span class="tag-admin">админ</span>{% endif %}
-        {% if is_me %}<a class="profile-edit-link" href="/settings">настройки</a>{% endif %}
+        {% if is_me %}
+          <a class="profile-edit-link" href="/settings">настройки</a>
+        {% elif user %}
+          <a class="btn btn-mini" href="/messages/new?to={{ profile_user.username|urlencode }}">✉ Написать</a>
+          {% if friend_status == 'friends' %}
+            <form action="/friends/remove/{{ profile_user.username }}" method="post" class="inline" data-confirm="Удалить из друзей?">
+              <button type="submit" class="btn btn-mini">В друзьях ✓</button>
+            </form>
+          {% elif friend_status == 'incoming' %}
+            <form action="/friends/request/{{ profile_user.username }}" method="post" class="inline">
+              <button type="submit" class="btn btn-primary btn-mini">Принять заявку</button>
+            </form>
+          {% elif friend_status == 'outgoing' %}
+            <span class="muted">заявка отправлена</span>
+          {% else %}
+            <form action="/friends/request/{{ profile_user.username }}" method="post" class="inline">
+              <button type="submit" class="btn btn-mini">+ В друзья</button>
+            </form>
+          {% endif %}
+        {% endif %}
       </div>
 
       <div class="profile-status">
@@ -40,16 +59,33 @@
         <div class="profile-stat"><b>{{ stats.forum }}</b><span>сообщений на форуме</span></div>
         <div class="profile-stat"><b>{{ stats.threads }}</b><span>тем создано</span></div>
         <div class="profile-stat"><b>{{ stats.photos }}</b><span>фото</span></div>
+        <div class="profile-stat"><b>{{ friend_count }}</b><span>друзей</span></div>
         <div class="profile-stat"><b>{{ profile_user.rating|int }}%</b><span>рейтинг</span></div>
       </div>
     </div>
   </div>
 </div>
 
+{% if friends %}
+<div class="panel">
+  <div class="panel-head">Друзья <span class="panel-head-note">{{ friend_count }}</span></div>
+  <div class="panel-body">
+    <div class="friend-grid">
+      {% for f in friends %}
+        <div class="friend-card">
+          {{ avatar(f, 'avatar-40') }}
+          <div class="friend-info"><a href="/profile/{{ f.username }}">{{ f.username }}</a></div>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endif %}
+
 {% if user %}
   <div class="panel">
     <div class="panel-head">
-      {% if is_me %}Запись на своей стене{% else %}Написать на стене {{ profile_user.username }}{% endif %}
+      {% if is_me %}Запись на своей стене{% else %}Гостевая книга {{ profile_user.username }}{% endif %}
     </div>
     <div class="panel-body">
       {{ wall_form(user, target=profile_user.username, suffix='profile') }}
@@ -64,7 +100,7 @@
   </div>
 {% endif %}
 
-<div class="feed-title">Записи на стене <span class="feed-count">{{ posts|length }}</span></div>
+<div class="feed-title">Гостевая книга / стена <span class="feed-count">{{ posts|length }}</span></div>
 <div class="wall-feed">
   {% for post in posts %}
     {{ wall_post(post, user) }}

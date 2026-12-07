@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% from "macros.html" import avatar %}
+{% block title %}Друзья — Флудилка.su{% endblock %}
+{% block content %}
+
+<div class="panel">
+  <div class="panel-head">Друзья <span class="panel-head-note">{{ friends|length }}</span></div>
+  <div class="panel-body">
+    {% if friends %}
+      <div class="friend-grid">
+        {% for f in friends %}
+          <div class="friend-card">
+            {{ avatar(f, 'avatar-50') }}
+            <div class="friend-info">
+              <a href="/profile/{{ f.username }}">{{ f.username }}</a>
+              <span class="muted">в друзьях</span>
+            </div>
+            <form action="/friends/remove/{{ f.username }}" method="post" data-confirm="Удалить из друзей?">
+              <button type="submit" class="linklike danger">удалить</button>
+            </form>
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty-block">Пока никого. Зайди в профиль интересного человека и нажми «В друзья».</div>
+    {% endif %}
+  </div>
+</div>
+
+{% if incoming %}
+<div class="panel">
+  <div class="panel-head">Заявки в друзья <span class="panel-head-note">{{ incoming|length }}</span></div>
+  <div class="panel-body">
+    <div class="friend-grid">
+      {% for f in incoming %}
+        <div class="friend-card">
+          {{ avatar(f, 'avatar-50') }}
+          <div class="friend-info">
+            <a href="/profile/{{ f.username }}">{{ f.username }}</a>
+            <span class="muted">хочет дружить · {{ f.created_at|ago }}</span>
+          </div>
+          <form action="/friends/accept/{{ f.id }}" method="post">
+            <button type="submit" class="btn btn-primary btn-mini">Принять</button>
+          </form>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{% if outgoing %}
+<div class="panel">
+  <div class="panel-head">Твои заявки <span class="panel-head-note">{{ outgoing|length }}</span></div>
+  <div class="panel-body">
+    <div class="friend-grid">
+      {% for f in outgoing %}
+        <div class="friend-card">
+          {{ avatar(f, 'avatar-50') }}
+          <div class="friend-info">
+            <a href="/profile/{{ f.username }}">{{ f.username }}</a>
+            <span class="muted">ждёт ответа · {{ f.created_at|ago }}</span>
+          </div>
+          <form action="/friends/remove/{{ f.username }}" method="post">
+            <button type="submit" class="linklike muted-link">отменить</button>
+          </form>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{% endblock %}

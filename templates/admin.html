@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% block title %}Админка — Флудилка.su{% endblock %}
+{% block content %}
+
+<div class="panel">
+  <div class="panel-head">⚙ Админка <span class="panel-head-note">только для админов</span></div>
+  <div class="panel-body admin-stats">
+    <div class="stat-box"><b>{{ stats.users }}</b><span>юзеров</span></div>
+    <div class="stat-box"><b>{{ stats.posts }}</b><span>сообщений</span></div>
+    <div class="stat-box"><b>{{ stats.threads }}</b><span>тем</span></div>
+    <div class="stat-box"><b>{{ stats.online }}</b><span>онлайн</span></div>
+  </div>
+  <div class="admin-links">
+    <a class="btn btn-mini" href="#reports">Жалобы ({{ reports|length }})</a>
+    <a class="btn btn-mini" href="#users">Пользователи</a>
+    <a class="btn btn-mini" href="#threads">Темы форума</a>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head">Здоровье диска и резервные копии</div>
+  <div class="panel-body">
+    <table class="info-table">
+      <tr><td>Свободно на диске</td><td>{{ health.disk_free|filesize }} из {{ health.disk_total|filesize }}</td></tr>
+      <tr><td>Последняя копия</td><td>{{ health.last_backup or 'ещё не создавалась' }}</td></tr>
+      <tr><td>Автобэкапы</td><td>{{ 'включены' if health.auto_backup else 'выключены' }}, каждые {{ health.interval_hours }} ч</td></tr>
+      <tr><td>Папка копий</td><td>{{ health.backup_dir }}</td></tr>
+    </table>
+  </div>
+</div>
+
+<div class="panel" id="reports">
+  <div class="panel-head">Жалобы <span class="panel-head-note">{{ reports|length }} открытых</span></div>
+  <div class="panel-body">
+    {% if reports %}
+      <div class="admin-list">
+        {% for r in reports %}
+          <div class="admin-row">
+            <div class="admin-row-main">
+              <b>{{ r.reporter_name }}</b>
+              <span class="muted">на {{ r.target_type }} #{{ r.target_id }} · {{ r.created_at|ago }}</span>
+              <div class="admin-reason">{{ r.reason }}</div>
+            </div>
+            <form action="/admin/report/{{ r.id }}/resolve" method="post">
+              <button type="submit" class="btn btn-mini">Закрыть</button>
+            </form>
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty-block">Жалоб нет. Идеальный 2007-й.</div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="panel" id="users">
+  <div class="panel-head">Пользователи <span class="panel-head-note">последние 100</span></div>
+  <div class="panel-body">
+    <div class="admin-table-wrap">
+      <table class="admin-table">
+        <thead><tr><th>ID</th><th>Логин</th><th>Рейтинг</th><th>Статус</th><th>Действия</th></tr></thead>
+        <tbody>
+          {% for u in users %}
+            <tr>
+              <td>{{ u.id }}</td>
+              <td><a href="/profile/{{ u.username }}">{{ u.username }}</a>{% if u.is_admin %} <span class="tag-admin">админ</span>{% endif %}</td>
+              <td>{{ u.rating|int }}%</td>
+              <td>{% if u.is_banned %}<span class="tag-banned">забанен</span>{% else %}активен{% endif %}</td>
+              <td>
+                {% if u.is_admin %}
+                  <span class="muted">—</span>
+                {% elif u.is_banned %}
+                  <form action="/admin/user/{{ u.id }}/unban" method="post" class="inline">
+                    <button type="submit" class="btn btn-mini">Разбанить</button>
+                  </form>
+                {% else %}
+                  <form action="/admin/user/{{ u.id }}/ban" method="post" class="inline admin-ban-form" data-confirm="Забанить {{ u.username }}?">
+                    <input type="text" name="reason" maxlength="200" placeholder="причина" aria-label="Причина бана">
+                    <button type="submit" class="btn btn-mini btn-danger">Бан</button>
+                  </form>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="panel" id="threads">
+  <div class="panel-head">Темы форума <span class="panel-head-note">последние 80</span></div>
+  <div class="panel-body">
+    <div class="admin-list">
+      {% for t in threads %}
+        <div class="admin-row">
+          <div class="admin-row-main">
+            <a href="/forum/thread/{{ t.id }}">{{ t.title }}</a>
+            <span class="muted">автор {{ t.username }}{% if t.is_pinned %} · закреплена{% endif %}{% if t.is_closed %} · закрыта{% endif %}</span>
+          </div>
+          <div class="admin-row-actions">
+            <form action="/admin/forum/thread/{{ t.id }}/pin" method="post" class="inline">
+              <button type="submit" class="btn btn-mini">{{ 'Открепить' if t.is_pinned else 'Закрепить' }}</button>
+            </form>
+            <form action="/admin/forum/thread/{{ t.id }}/close" method="post" class="inline">
+              <button type="submit" class="btn btn-mini">{{ 'Открыть' if t.is_closed else 'Закрыть' }}</button>
+            </form>
+            <form action="/admin/forum/thread/{{ t.id }}/delete" method="post" class="inline" data-confirm="Удалить тему «{{ t.title }}» со всеми сообщениями?">
+              <button type="submit" class="btn btn-mini btn-danger">Удалить</button>
+            </form>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+{% endblock %}

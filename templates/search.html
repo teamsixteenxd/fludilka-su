@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% from "macros.html" import avatar %}
+{% block title %}Поиск — Флудилка.su{% endblock %}
+{% block content %}
+
+<div class="panel">
+  <div class="panel-head">Поиск по Флудилке</div>
+  <div class="panel-body">
+    <form action="/search" method="get" class="search-big-form">
+      <input type="search" name="q" value="{{ query }}" maxlength="100" placeholder="Что ищем? Например, nightcore или Lena2007" autofocus>
+      <button type="submit" class="btn btn-primary">Найти</button>
+    </form>
+    {% if query %}<div class="muted search-note">Результаты по запросу «{{ query }}»</div>{% endif %}
+  </div>
+</div>
+
+{% if query %}
+  {% if results.users %}
+    <div class="panel">
+      <div class="panel-head">Пользователи <span class="panel-head-note">{{ results.users|length }}</span></div>
+      <div class="panel-body">
+        <div class="friend-grid">
+          {% for u in results.users %}
+            <div class="friend-card">
+              {{ avatar(u, 'avatar-40') }}
+              <div class="friend-info">
+                <a href="/profile/{{ u.username }}">{{ u.username }}</a>
+                <span class="muted">{{ u.status or 'без статуса' }}</span>
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+  {% endif %}
+
+  {% if results.wall %}
+    <div class="panel">
+      <div class="panel-head">Записи на стене <span class="panel-head-note">{{ results.wall|length }}</span></div>
+      <div class="panel-body search-results">
+        {% for r in results.wall %}
+          <div class="search-result">
+            <a href="/#wall-{{ r.id }}"><b>{{ r.username }}</b></a>
+            <span class="muted">{{ r.created_at|ago }}</span>
+            <div class="bb">{{ r.text|bbcode|safe }}</div>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+  {% endif %}
+
+  {% if results.forum %}
+    <div class="panel">
+      <div class="panel-head">Форум <span class="panel-head-note">{{ results.forum|length }}</span></div>
+      <div class="panel-body search-results">
+        {% for r in results.forum %}
+          <div class="search-result">
+            <a href="/forum/thread/{{ r.thread_id }}#post-{{ r.id }}"><b>{{ r.title }}</b></a>
+            <span class="muted">{{ r.username }} · {{ r.created_at|ago }}</span>
+            <div class="bb">{{ r.text|bbcode|safe }}</div>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+  {% endif %}
+
+  {% if results.audio %}
+    <div class="panel">
+      <div class="panel-head">Аудиозаписи <span class="panel-head-note">{{ results.audio|length }}</span></div>
+      <div class="panel-body">
+        <div class="track-chips">
+          {% for r in results.audio %}
+            <button type="button" class="track-chip" data-play-src="{{ r.filename }}" data-play-title="{{ r.artist }} — {{ r.title }}">
+              <span class="track-chip-icon">♪</span>
+              <span class="track-chip-text"><b>{{ r.artist }}</b> — {{ r.title }} <span class="muted">({{ r.username }})</span></span>
+            </button>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+  {% endif %}
+
+  {% if results.polls %}
+    <div class="panel">
+      <div class="panel-head">Опросы <span class="panel-head-note">{{ results.polls|length }}</span></div>
+      <div class="panel-body search-results">
+        {% for r in results.polls %}
+          <div class="search-result"><a href="/polls"><b>{{ r.question }}</b></a> <span class="muted">{{ r.created_at|ago }}</span></div>
+        {% endfor %}
+      </div>
+    </div>
+  {% endif %}
+
+  {% if not results.users and not results.wall and not results.forum and not results.audio and not results.polls %}
+    <div class="empty-block">Ничего не нашлось. Попробуй другое слово — интернет большой.</div>
+  {% endif %}
+{% endif %}
+
+{% endblock %}

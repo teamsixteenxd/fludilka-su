@@ -1,7 +1,9 @@
 {% extends "base.html" %}
-{% from "macros.html" import avatar %}
+{% from "macros.html" import avatar, pager %}
 {% block title %}Фотки — Флудилка.su{% endblock %}
 {% block content %}
+{% set photo_base = '/photos' %}
+{% if album %}{% set photo_base = '/photos?album=' ~ (album|urlencode) %}{% endif %}
 
 <div class="panel">
   <div class="panel-head">Фотки <span class="panel-head-note">{{ photos|length }}</span></div>
@@ -9,13 +11,21 @@
     Всё, что пользователи прикрепили к записям. Картинки автоматически сжимаются
     в WebP, чтобы флешка не забивалась за один вечер.
   </div>
+  {% if albums %}
+  <div class="album-filter">
+    <a class="btn btn-mini {{ 'active' if not album }}" href="/photos">Все альбомы</a>
+    {% for a in albums %}
+      <a class="btn btn-mini {{ 'active' if album == a.album }}" href="/photos?album={{ a.album|urlencode }}">{{ a.album }} <span class="muted">{{ a.c }}</span></a>
+    {% endfor %}
+  </div>
+  {% endif %}
 </div>
 
 {% if photos %}
 <div class="photo-grid">
   {% for photo in photos %}
     <article class="photo-card" id="photo-{{ photo.id }}">
-      <a class="photo-card-img" href="{{ photo.photo }}" target="_blank" rel="noopener">
+      <a class="photo-card-img" href="{{ photo.photo }}" data-lightbox="{{ photo.photo }}" title="Фото от {{ photo.username }}">
         <img src="{{ photo.photo }}" alt="Фото от {{ photo.username }}" loading="lazy">
       </a>
       <div class="photo-card-body">
@@ -27,6 +37,7 @@
           </div>
           <span class="photo-card-likes" title="Нравится">♥ {{ photo.likes }}</span>
         </div>
+        {% if photo.album %}<div class="album-tag">альбом: {{ photo.album }}</div>{% endif %}
         {% if photo.text %}
           <div class="photo-card-text bb">{{ photo.text|bbcode|safe }}</div>
         {% endif %}
@@ -41,6 +52,7 @@
     </article>
   {% endfor %}
 </div>
+{{ pager(page, pages, photo_base) }}
 {% else %}
   <div class="empty-block">Фоток пока нет. Прикрепи первую к записи на стене — и она появится здесь.</div>
 {% endif %}

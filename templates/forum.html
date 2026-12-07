@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "macros.html" import pager, bb_toolbar %}
 {% block title %}{% if section %}{{ section.title }}{% else %}Форум{% endif %} — Флудилка.su{% endblock %}
 {% block content %}
 
@@ -22,6 +23,7 @@
             <span>Заголовок темы</span>
             <input type="text" name="title" maxlength="120" minlength="3" required placeholder="О чём поговорим?">
           </label>
+          {{ bb_toolbar() }}
           <label class="field">
             <span>Первое сообщение (BB-коды поддерживаются)</span>
             <textarea name="text" rows="5" maxlength="20000" required placeholder="[b]Жирно[/b], [i]курсив[/i], [quote]цитата[/quote], [spoiler]секрет[/spoiler]"></textarea>
@@ -34,7 +36,7 @@
   {% endif %}
 
   <div class="panel">
-    <div class="panel-head">Темы <span class="panel-head-note">{{ threads|length }}</span></div>
+    <div class="panel-head">Темы <span class="panel-head-note">{{ threads|length }}{% if new_posts %} · {{ new_posts }} новых сообщений{% endif %}</span></div>
     <table class="forum-table">
       <thead>
         <tr>
@@ -53,6 +55,8 @@
                 <div>
                   <a href="/forum/thread/{{ t.id }}" class="thread-title">{{ t.title }}</a>
                   {% if t.is_pinned %}<span class="tag-pin">закреплено</span>{% endif %}
+                  {% if t.is_closed %}<span class="tag-closed">закрыто</span>{% endif %}
+                  {% if t.new_posts %}<span class="tag-new">{{ t.new_posts }} новых</span>{% endif %}
                   <div class="thread-sub">автор <a href="/profile/{{ t.username }}">{{ t.username }}</a> · создано {{ t.created_at|ago }}</div>
                 </div>
               </div>
@@ -72,6 +76,7 @@
       </tbody>
     </table>
   </div>
+  {{ pager(page, pages, '/forum/s/' ~ (section.slug|urlencode)) }}
 
 {% else %}
   <div class="panel">

@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}Опросы — Флудилка.su{% endblock %}
+{% block content %}
+
+<div class="panel">
+  <div class="panel-head">Опросы <span class="panel-head-note">глас народа образца 2007</span></div>
+  <div class="panel-body section-desc">
+    Один вопрос — несколько вариантов. Голосовать можно один раз, как в приличном обществе.
+  </div>
+</div>
+
+{% if user %}
+<div class="panel">
+  <div class="panel-head">Создать опрос</div>
+  <div class="panel-body">
+    <form action="/polls/new" method="post" class="settings-form">
+      <label class="field">
+        <span>Вопрос</span>
+        <input type="text" name="question" maxlength="160" minlength="5" required placeholder="Например: Nightcore — это грех?">
+      </label>
+      <label class="field">
+        <span>Варианты (по одному в строке, от 2 до 8)</span>
+        <textarea name="options" rows="4" maxlength="900" required placeholder="Да&#10;Нет&#10;Затрудняюсь ответить"></textarea>
+      </label>
+      <button type="submit" class="btn btn-primary">Создать опрос</button>
+    </form>
+  </div>
+</div>
+{% else %}
+<div class="panel login-prompt">
+  <div class="panel-body">
+    <p><a href="/login">Войди</a> или <a href="/register">зарегистрируйся</a>, чтобы создавать опросы и голосовать.</p>
+  </div>
+</div>
+{% endif %}
+
+{% for poll in polls %}
+  <div class="panel poll-card">
+    <div class="panel-head">
+      {{ poll.question }}
+      {% if poll.is_closed %}<span class="tag-secret">закрыт</span>{% endif %}
+    </div>
+    <div class="panel-body">
+      <div class="poll-meta">автор <a href="/profile/{{ poll.username }}">{{ poll.username }}</a> · {{ poll.created_at|ago }} · голосов: {{ poll.total_votes }}</div>
+      {% if poll.my_vote or poll.is_closed or not user %}
+        <div class="poll-results">
+          {% for option in poll.options %}
+            <div class="poll-result">
+              <div class="poll-result-label">
+                <span>{{ option.text }}</span>
+                <span class="muted">{{ option.votes }} · {{ ((option.votes * 100 / poll.total_votes) if poll.total_votes else 0)|round(0)|int }}%</span>
+              </div>
+              <div class="poll-bar"><span style="width: {{ ((option.votes * 100 / poll.total_votes) if poll.total_votes else 0)|round(0)|int }}%"></span></div>
+            </div>
+          {% endfor %}
+        </div>
+        {% if not user %}<div class="muted poll-login-note"><a href="/login">Войди</a>, чтобы голосовать.</div>{% endif %}
+      {% else %}
+        <form action="/polls/{{ poll.id }}/vote" method="post" class="poll-vote-form">
+          {% for option in poll.options %}
+            <label class="poll-option">
+              <input type="radio" name="option_id" value="{{ option.id }}" required>
+              <span>{{ option.text }}</span>
+            </label>
+          {% endfor %}
+          <button type="submit" class="btn btn-primary btn-mini">Голосовать</button>
+        </form>
+      {% endif %}
+      {% if user and (user.id == poll.user_id or user.is_admin) %}
+        {% if not poll.is_closed %}
+          <form action="/polls/{{ poll.id }}/close" method="post" class="poll-close-form">
+            <button type="submit" class="linklike muted-link">закрыть опрос</button>
+          </form>
+        {% endif %}
+      {% endif %}
+    </div>
+  </div>
+{% else %}
+  <div class="empty-block">Опросов пока нет. Создай первый — общество ответит.</div>
+{% endfor %}
+
+{% endblock %}

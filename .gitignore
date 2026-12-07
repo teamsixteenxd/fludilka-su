@@ -16,6 +16,7 @@ logs/
 backups/
 .server.pid
 .session_secret
+.credentials.txt
 storage.json
 
 # --- editors / OS ---
