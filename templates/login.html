@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Регистрация' if tab == 'register' else 'Вход' }} — Флудилка.su{% endblock %}
+{% block content %}
+
+<div class="auth-layout">
+  <div class="panel auth-panel">
+    <div class="auth-tabs">
+      <a href="/login" class="{{ 'active' if tab != 'register' }}">Вход</a>
+      <a href="/register" class="{{ 'active' if tab == 'register' }}">Регистрация</a>
+    </div>
+    <div class="panel-body">
+      {% if tab == 'register' %}
+        <form action="/register" method="post" class="auth-form">
+          <label class="field">
+            <span>Логин</span>
+            <input type="text" name="username" maxlength="20" minlength="3" required
+                   placeholder="3–20 символов" autocomplete="username">
+          </label>
+          <label class="field">
+            <span>Пароль</span>
+            <input type="password" name="password" minlength="4" maxlength="64" required
+                   placeholder="от 4 символов" autocomplete="new-password">
+          </label>
+          <label class="field">
+            <span>Пароль ещё раз</span>
+            <input type="password" name="password2" minlength="4" maxlength="64" required
+                   autocomplete="new-password">
+          </label>
+          <button type="submit" class="btn btn-primary auth-submit">Зарегистрироваться</button>
+        </form>
+        <div class="auth-note">
+          Без СМС, без капчи с светофорами. Только логин и пароль — как в 2007-м.
+        </div>
+      {% else %}
+        <form action="/login" method="post" class="auth-form">
+          <input type="hidden" name="next" value="{{ next_url }}">
+          <label class="field">
+            <span>Логин</span>
+            <input type="text" name="username" maxlength="20" required autocomplete="username" autofocus>
+          </label>
+          <label class="field">
+            <span>Пароль</span>
+            <input type="password" name="password" maxlength="64" required autocomplete="current-password">
+          </label>
+          <button type="submit" class="btn btn-primary auth-submit">Войти</button>
+        </form>
+        <div class="auth-note">
+          Демо-аккаунт: <b>admin</b> / <b>admin123</b><br>
+          Ещё есть <b>Lena2007</b> / <b>123456</b> и <b>DJ_Vint</b> / <b>123456</b>.
+        </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="panel auth-side">
+    <div class="panel-head">Зачем регистрироваться?</div>
+    <div class="panel-body">
+      <ul class="auth-list">
+        <li>Писать на общей стене и стенах других юзеров.</li>
+        <li>Рисовать граффити мышкой на холсте 400×200.</li>
+        <li>Записывать голосовые с эффектами nightcore и lo-fi.</li>
+        <li>Создавать темы на форуме и бампать их ответами.</li>
+        <li>Получать письма в конвертах и менять тему оформления.</li>
+        <li>Найти секретный раздел. Ну, ты понял.</li>
+      </ul>
+      <div class="auth-stamp">FLUDILKA.SU<br><span>2007 EDITION</span></div>
+    </div>
+  </div>
+</div>
+
+{% endblock %}

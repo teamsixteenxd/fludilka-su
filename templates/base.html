@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="{{ theme }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Флудилка.su — ламповый форум{% endblock %}</title>
+  <link rel="icon" type="image/svg+xml" href="/static/img/favicon.svg">
+  <link rel="stylesheet" href="/static/css/main.css">
+  <script>
+    {% if user %}
+      try { localStorage.setItem('fludilka_theme', '{{ theme }}'); } catch (e) {}
+    {% else %}
+      try {
+        var savedTheme = localStorage.getItem('fludilka_theme');
+        if (savedTheme === 'night' || savedTheme === 'classic') {
+          document.documentElement.setAttribute('data-theme', savedTheme);
+        }
+      } catch (e) {}
+    {% endif %}
+  </script>
+</head>
+<body>
+<div class="site">
+
+  <header class="site-header">
+    <div class="header-main">
+      <a class="logo" href="/" title="Флудилка.su — на главную">
+        <span class="logo-name">Флудилка</span><span class="logo-su">.su</span>
+      </a>
+      <div class="slogan">«{{ slogan }}»</div>
+      <div class="header-auth">
+        {% if user %}
+          <a class="header-me" href="/profile/{{ user.username }}">{{ user.username }}</a>
+          <a class="header-mail" href="/messages">✉ Письма{% if unread %}<span class="badge">{{ unread }}</span>{% endif %}</a>
+          <form action="/logout" method="post" class="inline">
+            <button type="submit" class="linklike header-exit">выход</button>
+          </form>
+        {% else %}
+          <a href="/login">вход</a><span class="sep">|</span><a href="/register">регистрация</a>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="player" id="player">
+      <div class="player-controls">
+        <button type="button" class="pbtn" id="player-prev" title="Предыдущий трек">◀◀</button>
+        <button type="button" class="pbtn pbtn-play" id="player-play" title="Играть / пауза">▶</button>
+        <button type="button" class="pbtn" id="player-next" title="Следующий трек">▶▶</button>
+      </div>
+      <div class="player-info">
+        <div class="player-title" id="player-title">Мини-плеер Флудилки</div>
+        <div class="player-line">
+          <span class="player-time" id="player-cur">0:00</span>
+          <input type="range" id="player-seek" min="0" max="1000" value="0" step="1" aria-label="Позиция трека">
+          <span class="player-time" id="player-dur">0:00</span>
+        </div>
+      </div>
+      <div class="player-volume">
+        <span class="player-vol-label">Громкость</span>
+        <input type="range" id="player-volume" min="0" max="100" value="70" aria-label="Громкость">
+      </div>
+      <button type="button" class="pbtn pbtn-list" id="player-toggle-list">Плейлист</button>
+      <div class="playlist" id="playlist-box" hidden>
+        <div class="playlist-head">Плейлист <span id="playlist-count"></span></div>
+        <div class="playlist-items" id="playlist-items">
+          <div class="playlist-empty">Треков пока нет. Загрузи первый в «Аудиозаписях».</div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <nav class="nav">
+        <div class="nav-title">Меню</div>
+        {% if user %}
+          <a href="/profile" class="{{ 'active' if path.startswith('/profile') }}">Моя страница</a>
+        {% else %}
+          <a href="/login">Моя страница</a>
+        {% endif %}
+        <a href="/" class="{{ 'active' if path == '/' }}">Общая стена</a>
+        <a href="/photos" class="{{ 'active' if path.startswith('/photos') }}">Фотки</a>
+        <a href="/forum" class="{{ 'active' if path.startswith('/forum') }}">Форум</a>
+        <a href="/audio" class="{{ 'active' if path.startswith('/audio') }}">Аудиозаписи</a>
+        <a href="/messages" class="{{ 'active' if path.startswith('/messages') }}">Письма (ЛС){% if unread %}<span class="nav-badge">{{ unread }}</span>{% endif %}</a>
+        <a href="/settings" class="{{ 'active' if path.startswith('/settings') }}">Настройки</a>
+        {% if user and (user.konami_used or user.is_admin) %}
+          <a href="/forum/s/bunker" class="nav-secret {{ 'active' if path.endswith('/bunker') }}">☠ Бункер админа</a>
+        {% endif %}
+      </nav>
+
+      <div class="side-box">
+        <div class="side-title">Сейчас на сайте</div>
+        <div class="side-body">
+          <div class="side-online"><span class="online-dot"></span> {{ online_count }} чел. онлайн</div>
+          {% if online_users %}
+            <div class="online-list">
+              {% for person in online_users %}
+                <a class="online-person" href="/profile/{{ person.username }}" title="{{ person.username }}">
+                  <img src="{{ person.avatar or '/static/img/default_avatar.svg' }}" alt="">
+                  <span>{{ person.username }}</span>
+                </a>
+              {% endfor %}
+            </div>
+          {% endif %}
+          <div class="side-note">Гостей не считаем — они стесняются.</div>
+        </div>
+      </div>
+
+      <div class="side-box theme-box">
+        <div class="side-title">Оформление</div>
+        <div class="side-body">
+          <button type="button" class="theme-toggle" id="theme-toggle">
+            <span class="theme-toggle-label">{{ 'Ночной андеграунд' if theme == 'classic' else 'Классика 2007' }}</span>
+            <span class="theme-toggle-hint">переключить тему</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="side-box vintage-box">
+        <div class="side-title">2007 edition</div>
+        <div class="side-body">
+          <div class="vintage-star">★ ★ ★</div>
+          <div>Лучше всего открывается в 1024×768.</div>
+          <div class="vintage-small">Без регистрации и СМС (почти).</div>
+        </div>
+      </div>
+    </aside>
+
+    <main class="content">
+      {% set flash_msg = request.query_params.get('msg') %}
+      {% set flash_err = request.query_params.get('err') %}
+      {% if flash_msg %}<div class="flash flash-ok" data-flash>{{ flash_msg }}</div>{% endif %}
+      {% if flash_err %}<div class="flash flash-err" data-flash>{{ flash_err }}</div>{% endif %}
+
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <div class="footer-line">
+      <b>© 2007—2026 Флудилка.su</b> · Сделано на коленке · Хостинг: домашний компьютер
+    </div>
+    <div class="footer-line footer-small">
+      Все права защищены, но не все — реализованы. Тексты сообщений принадлежат их авторам.
+    </div>
+    <div class="footer-counter" title="Счётчик посещений">
+      <span>хитов с 2007:</span>
+      <span class="counter-digit">0</span><span class="counter-digit">0</span><span class="counter-digit">1</span><span class="counter-digit">3</span><span class="counter-digit">3</span><span class="counter-digit">7</span>
+    </div>
+  </footer>
+</div>
+
+<audio id="global-audio" preload="metadata"></audio>
+
+<div class="secret-overlay" id="secret-overlay" role="alert" hidden>
+  <div class="secret-title">★ СЕКРЕТНЫЙ УРОВЕНЬ ★</div>
+  <div class="secret-text" id="secret-text"></div>
+  <a class="secret-link" id="secret-link" href="/forum/s/bunker" hidden>Перейти в секретный раздел →</a>
+  <button type="button" class="secret-close" id="secret-close">[ закрыть ]</button>
+</div>
+
+<script>
+  window.FLUDILKA = {
+    user: {% if user %}{"id": {{ user.id }}, "username": {{ user.username|tojson }}}{% else %}null{% endif %},
+    theme: {{ theme|tojson }},
+    unread: {{ unread }}
+  };
+</script>
+<script src="/static/js/app.js" defer></script>
+<script src="/static/js/graffiti.js" defer></script>
+<script src="/static/js/voice.js" defer></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

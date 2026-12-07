@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}Аудиозаписи — Флудилка.su{% endblock %}
+{% block content %}
+
+<div class="panel">
+  <div class="panel-head">Аудиозаписи</div>
+  <div class="panel-body section-desc">
+    Mp3, ogg и wav — всё, что влезло на флешку. Нажми ▶, и трек уйдёт в плеер в шапке.
+    Плеер запоминает позицию между страницами (почти сквозной, как в 2007-м).
+  </div>
+</div>
+
+{% if user %}
+  <div class="panel">
+    <div class="panel-head">Загрузить трек</div>
+    <div class="panel-body">
+      <form action="/audio/upload" method="post" enctype="multipart/form-data" class="audio-upload-form">
+        <div class="audio-upload-row">
+          <label class="field">
+            <span>Исполнитель</span>
+            <input type="text" name="artist" maxlength="80" required placeholder="Например, DJ Vint">
+          </label>
+          <label class="field">
+            <span>Название</span>
+            <input type="text" name="title" maxlength="120" required placeholder="Например, Ночной dial-up">
+          </label>
+        </div>
+        <label class="file-label">Файл MP3 / OGG / WAV (до 20 МБ)
+          <input type="file" name="file" accept=".mp3,.ogg,.wav,audio/mpeg,audio/ogg,audio/wav" required>
+        </label>
+        <button type="submit" class="btn btn-primary">Загрузить</button>
+      </form>
+    </div>
+  </div>
+{% else %}
+  <div class="panel login-prompt">
+    <div class="panel-head">Загрузка</div>
+    <div class="panel-body">
+      <p>Загружать треки могут только зарегистрированные. <a href="/login">Войти</a> или <a href="/register">создать аккаунт</a>.</p>
+    </div>
+  </div>
+{% endif %}
+
+<div class="panel">
+  <div class="panel-head">Все треки <span class="panel-head-note">{{ tracks|length }}</span></div>
+  {% if tracks %}
+    <table class="audio-table">
+      <thead>
+        <tr>
+          <th class="col-play"></th>
+          <th>Исполнитель — название</th>
+          <th>Загрузил</th>
+          <th class="col-num">Размер</th>
+          <th class="col-last">Дата</th>
+          <th class="col-play"></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for t in tracks %}
+          <tr>
+            <td class="col-play">
+              <button type="button" class="play-square"
+                      data-play-src="{{ t.filename }}"
+                      data-play-title="{{ t.artist }} — {{ t.title }}"
+                      title="Играть в плеере">▶</button>
+            </td>
+            <td>
+              <div class="track-name"><b>{{ t.artist }}</b> — {{ t.title }}</div>
+              <div class="track-file">{{ t.filename.split('/')[-1] }}</div>
+            </td>
+            <td><a href="/profile/{{ t.username }}">{{ t.username }}</a></td>
+            <td class="col-num">{{ t.size|filesize }}</td>
+            <td class="col-last muted">{{ t.created_at|dt }}</td>
+            <td class="col-play">
+              {% if user and (user.id == t.user_id or user.is_admin) %}
+                <form action="/audio/{{ t.id }}/delete" method="post" data-confirm="Удалить трек?">
+                  <button type="submit" class="linklike danger" title="Удалить">✕</button>
+                </form>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <div class="panel-body empty-block">Пока ни одного трека. Загрузи первый — и плеер в шапке оживёт.</div>
+  {% endif %}
+</div>
+
+{% endblock %}

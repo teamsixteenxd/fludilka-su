@@ -1,0 +1,121 @@
+{% macro avatar(u, cls='') -%}
+  {% if u.avatar %}
+    <img src="{{ u.avatar }}" alt="{{ u.username }}" class="avatar {{ cls }}">
+  {% else %}
+    <img src="/static/img/default_avatar.svg" alt="{{ u.username }}" class="avatar {{ cls }}">
+  {% endif %}
+{%- endmacro %}
+
+{% macro wall_post(post, me) -%}
+<article class="wall-post" id="wall-{{ post.id }}">
+  <div class="wall-avatar">{{ avatar(post, 'avatar-50') }}</div>
+  <div class="wall-main">
+    <div class="wall-head">
+      <a class="wall-author" href="/profile/{{ post.username }}">{{ post.username }}</a>
+      <span class="wall-time" title="{{ post.created_at|dt }}">{{ post.created_at|ago }}</span>
+      {% if post.owner_id %}
+        <span class="wall-target">→ на стене <a href="/profile/{{ post.owner_username }}">{{ post.owner_username }}</a></span>
+      {% endif %}
+    </div>
+    {% if post.text %}
+      <div class="wall-text bb">{{ post.text|bbcode|safe }}</div>
+    {% endif %}
+    {% if post.photo %}
+      <div class="wall-photo">
+        <a href="{{ post.photo }}" target="_blank" rel="noopener">
+          <img src="{{ post.photo }}" alt="Фото от {{ post.username }}" loading="lazy">
+        </a>
+      </div>
+    {% endif %}
+    {% if post.graffiti %}
+      <div class="wall-graffiti">
+        <img src="{{ post.graffiti }}" alt="Граффити от {{ post.username }}" loading="lazy">
+      </div>
+    {% endif %}
+    {% if post.audio %}
+      <div class="wall-audio">
+        <button type="button" class="audio-chip" data-play-src="{{ post.audio }}" data-play-title="Голосовое от {{ post.username }}">
+          <span class="audio-chip-icon">▶</span> Голосовое сообщение
+        </button>
+      </div>
+    {% endif %}
+    <div class="wall-foot">
+      <button type="button" class="like-btn {{ 'liked' if post.liked }}" data-like-post="{{ post.id }}" title="Нравится">
+        <span class="like-heart">♥</span> <span data-like-count>{{ post.likes or 0 }}</span>
+      </button>
+      <span class="wall-dot">·</span>
+      <a class="wall-foot-link" href="/profile/{{ post.username }}">профиль</a>
+      <span class="wall-dot">·</span>
+      <span class="wall-id">#{{ post.id }}</span>
+      {% if me and (me.id == post.author_id or me.id == post.owner_id or me.is_admin) %}
+        <form action="/wall/{{ post.id }}/delete" method="post" class="inline" data-confirm="Удалить эту запись?">
+          <button type="submit" class="linklike danger">удалить</button>
+        </form>
+      {% endif %}
+    </div>
+  </div>
+</article>
+{%- endmacro %}
+
+{% macro wall_form(me, target=None, suffix='common') -%}
+<form action="/wall/post" method="post" enctype="multipart/form-data" class="wall-form" data-post-form>
+  {% if target %}<input type="hidden" name="wall" value="{{ target }}">{% endif %}
+  <div class="wall-form-top">
+    {{ avatar(me, 'avatar-40') }}
+    <div class="wall-form-who">
+      <b>{{ me.username }}</b>
+      <span>{% if target %}Запись на стене {{ target }}{% else %}Новая запись на общей стене{% endif %}</span>
+    </div>
+  </div>
+  <textarea name="text" rows="4" maxlength="5000" class="wall-textarea"
+            placeholder="Что нового? Поддерживаются BB-коды: [b], [i], [quote], [spoiler]..."></textarea>
+  <div class="wall-tools">
+    <label class="btn btn-ghost wall-photo-pick">📷 Фото
+      <input type="file" name="photo" accept="image/png,image/jpeg,image/webp,image/gif"
+             data-photo-input hidden>
+    </label>
+    <button type="button" class="btn btn-ghost" data-graffiti-toggle="gf-{{ suffix }}">✎ Граффити</button>
+    <button type="button" class="btn btn-ghost" data-voice-toggle="voice-{{ suffix }}">● Голосовое</button>
+    <span class="wall-bb-hint">[b] [i] [u] [s] [quote] [spoiler] [color=#45688E]</span>
+    <button type="submit" class="btn btn-primary">Отправить</button>
+  </div>
+  <div class="wall-photo-meta">
+    <span class="wall-photo-name" data-photo-name>Фото до 12 МБ — сожмётся в WebP</span>
+    <img class="wall-photo-preview" data-photo-preview alt="Предпросмотр" hidden>
+  </div>
+
+  <div class="graffiti-pad" id="gf-{{ suffix }}" data-graffiti-pad hidden>
+    <div class="graffiti-toolbar">
+      <div class="graffiti-palette" data-palette></div>
+      <label class="graffiti-brush">Кисть <input type="range" min="1" max="24" value="4" data-brush></label>
+      <button type="button" class="btn btn-mini" data-undo>↶ Отменить шаг</button>
+      <button type="button" class="btn btn-mini" data-clear>Очистить</button>
+      <span class="graffiti-dim">400×200</span>
+    </div>
+    <canvas width="400" height="200" data-canvas></canvas>
+    <div class="graffiti-status" data-graffiti-status>Рисуй мышкой. При отправке рисунок станет PNG и прикрепится к записи.</div>
+  </div>
+  <input type="hidden" name="graffiti" data-graffiti-input>
+
+  <div class="voice-recorder" id="voice-{{ suffix }}" data-voice-form hidden>
+    <div class="voice-head">Голосовое сообщение <span class="voice-limit">до 60 секунд</span></div>
+    <div class="voice-row">
+      <button type="button" class="btn btn-rec" data-record><span class="rec-dot"></span> Записать</button>
+      <button type="button" class="btn" data-stop disabled>■ Стоп</button>
+      <span class="voice-timer" data-timer>0:00</span>
+      <label class="voice-effect">Эффект
+        <select data-effect>
+          <option value="original">Оригинал</option>
+          <option value="nightcore">Nightcore / High Pitch</option>
+          <option value="slowed">Slowed + Reverb</option>
+          <option value="lofi">Перегруз / Lo-Fi 2007</option>
+        </select>
+      </label>
+      <button type="button" class="btn btn-primary" data-attach disabled>Прикрепить</button>
+    </div>
+    <div class="voice-status" data-voice-status>Микрофон выключен. Нажми «Записать» — браузер спросит доступ.</div>
+    <audio controls data-preview hidden></audio>
+  </div>
+  <input type="hidden" name="audio" data-voice-input>
+</form>
+{%- endmacro %}

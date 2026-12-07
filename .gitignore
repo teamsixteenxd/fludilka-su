@@ -1,0 +1,26 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# --- runtime data ---
+fludilka.db
+fludilka.db-wal
+fludilka.db-shm
+uploads/
+data/
+logs/
+backups/
+.server.pid
+.session_secret
+storage.json
+
+# --- editors / OS ---
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+*.log

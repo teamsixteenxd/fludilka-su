@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}{{ code }} — {{ title }}{% endblock %}
+{% block content %}
+<div class="panel error-panel">
+  <div class="panel-head">Ошибка {{ code }}</div>
+  <div class="panel-body">
+    <div class="error-code">{{ code }}</div>
+    <h1 class="error-title">{{ title }}</h1>
+    <p>{{ message }}</p>
+    <p class="error-actions">
+      <a class="btn btn-primary" href="/">На главную</a>
+      <a class="btn" href="/forum">На форум</a>
+    </p>
+  </div>
+</div>
+{% endblock %}

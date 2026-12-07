@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% from "macros.html" import avatar %}
+{% block title %}{{ thread.title }} — Форум Флудилки{% endblock %}
+{% block content %}
+
+<div class="breadcrumb">
+  <a href="/forum">Форум</a> <span>→</span>
+  <a href="/forum/s/{{ thread.section_slug }}">{{ thread.section_title }}</a> <span>→</span>
+  тема #{{ thread.id }}
+</div>
+
+<div class="panel thread-header">
+  <div class="panel-head">
+    {{ thread.title }}
+    {% if thread.is_hidden %}<span class="tag-secret">бункер</span>{% endif %}
+  </div>
+  <div class="panel-body thread-meta">
+    Автор: <a href="/profile/{{ thread.author_name }}">{{ thread.author_name }}</a>
+    · создано {{ thread.created_at|dt }}
+    · просмотров: {{ thread.views }}
+    · ответов: {{ posts|length - 1 }}
+    <span class="thread-bump-note">(при новом ответе тема поднимается наверх)</span>
+  </div>
+</div>
+
+{% for p in posts %}
+  <article class="forum-post" id="post-{{ p.id }}">
+    <div class="forum-post-side">
+      {{ avatar(p, 'avatar-70') }}
+      <a href="/profile/{{ p.username }}" class="forum-post-author">{{ p.username }}</a>
+      <div class="forum-post-rank {{ 'rank-admin' if p.is_admin }}">{{ 'админ' if p.is_admin else 'юзер' }}</div>
+      <div class="forum-post-rating">рейтинг {{ p.rating|int }}%</div>
+    </div>
+    <div class="forum-post-body">
+      <div class="forum-post-head">
+        <span class="post-num">#{{ loop.index }} <a class="post-anchor" href="#post-{{ p.id }}" title="Ссылка на этот пост">#{{ p.id }}</a></span>
+        <span class="post-date">{{ p.created_at|dt }} <span class="muted">({{ p.created_at|ago }})</span></span>
+      </div>
+      <div class="bb forum-post-text">{{ p.text|bbcode|safe }}</div>
+      <div class="forum-post-foot">
+        <button type="button" class="linklike quote-btn" data-post-id="{{ p.id }}">цитировать</button>
+        <span class="wall-dot">·</span>
+        <a class="linklike" href="#post-{{ p.id }}">ссылка</a>
+      </div>
+    </div>
+  </article>
+{% else %}
+  <div class="empty-block">В теме почему-то нет сообщений. Мистика 2007-го.</div>
+{% endfor %}
+
+{% if user %}
+  <div class="panel" id="reply">
+    <div class="panel-head">Ответить в тему</div>
+    <div class="panel-body">
+      <form action="/forum/thread/{{ thread.id }}/reply" method="post" class="thread-form">
+        <textarea id="reply-text" name="text" rows="6" maxlength="20000" required
+                  placeholder="Твой ответ... Чтобы процитировать пост, нажми «цитировать» под ним."></textarea>
+        <div class="reply-foot">
+          <span class="wall-bb-hint">[b] [i] [u] [s] [quote] [spoiler] [color=#45688E] · &gt;&gt;{{ posts[-1].id if posts else 1 }}</span>
+          <button type="submit" class="btn btn-primary">Отправить ответ</button>
+        </div>
+      </form>
+    </div>
+  </div>
+{% else %}
+  <div class="panel login-prompt">
+    <div class="panel-head">Ответить</div>
+    <div class="panel-body">
+      <p>Чтобы ответить в тему, <a href="/login?next=/forum/thread/{{ thread.id }}">войди</a> или
+        <a href="/register">зарегистрируйся</a>. Это быстро, как dial-up в 3 часа ночи.</p>
+    </div>
+  </div>
+{% endif %}
+
+{% endblock %}

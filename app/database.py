@@ -1,0 +1,351 @@
+"""SQLite-хранилище Флудилки: схема, подключение и демо-данные.
+
+База создаётся автоматически при первом запуске приложения.
+"""
+
+import datetime
+import os
+import sqlite3
+from contextlib import contextmanager
+
+from passlib.context import CryptContext
+
+from .storage import DB_PATH, ensure_dirs
+
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+
+def now_str() -> str:
+    """Текущее время в формате, который понимает SQLite и шаблоны."""
+    return datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def hash_password(password: str) -> str:
+    return pwd_context.hash(password)
+
+
+def verify_password(password: str, password_hash: str) -> bool:
+    try:
+        return pwd_context.verify(password, password_hash)
+    except (ValueError, TypeError):
+        return False
+
+
+def get_connection() -> sqlite3.Connection:
+    conn = sqlite3.connect(DB_PATH, timeout=20)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")
+    return conn
+
+
+@contextmanager
+def db():
+    """Контекстный менеджер: коммит при успехе, откат при ошибке."""
+    conn = get_connection()
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL,
+    username_lower TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    avatar TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT '',
+    rating REAL NOT NULL DEFAULT 100,
+    theme TEXT NOT NULL DEFAULT 'classic',
+    is_admin INTEGER NOT NULL DEFAULT 0,
+    konami_used INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    last_seen TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS wall_posts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    author_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    owner_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    text TEXT NOT NULL DEFAULT '',
+    graffiti TEXT NOT NULL DEFAULT '',
+    audio TEXT NOT NULL DEFAULT '',
+    photo TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS wall_likes (
+    post_id INTEGER NOT NULL REFERENCES wall_posts(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (post_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS forum_sections (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    slug TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    is_hidden INTEGER NOT NULL DEFAULT 0,
+    sort_order INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS forum_threads (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    section_id INTEGER NOT NULL REFERENCES forum_sections(id) ON DELETE CASCADE,
+    author_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    is_pinned INTEGER NOT NULL DEFAULT 0,
+    views INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    bumped_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS forum_posts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    thread_id INTEGER NOT NULL REFERENCES forum_threads(id) ON DELETE CASCADE,
+    author_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS audio_tracks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    artist TEXT NOT NULL,
+    title TEXT NOT NULL,
+    filename TEXT NOT NULL,
+    size INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    recipient_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    subject TEXT NOT NULL,
+    body TEXT NOT NULL,
+    is_read INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_wall_owner ON wall_posts(owner_id, id);
+CREATE INDEX IF NOT EXISTS idx_wall_likes_post ON wall_likes(post_id);
+CREATE INDEX IF NOT EXISTS idx_threads_section ON forum_threads(section_id, bumped_at);
+CREATE INDEX IF NOT EXISTS idx_posts_thread ON forum_posts(thread_id, id);
+CREATE INDEX IF NOT EXISTS idx_messages_recipient ON messages(recipient_id, id);
+"""
+
+SECTIONS = [
+    ("fludilka", "Флудилка", "Треп обо всём, флуд, оффтоп и ламповые срачи.", 0, 10),
+    ("music", "Музыка и звук", "Плёнки, mp3, nightcore и всё, что звучит из колонок.", 0, 20),
+    ("games", "Игры и софт", "Старые квесты, CS 1.6, кряки, моды и вечные переустановки Windows.", 0, 30),
+    ("creative", "Творчество", "Стихи, граффити, арт и кривые пиксели.", 0, 40),
+    ("bunker", "Бункер админа", "Скрытый раздел. Вход только после Konami-кода.", 1, 50),
+]
+
+
+def _ago(**kwargs) -> str:
+    return (datetime.datetime.now() - datetime.timedelta(**kwargs)).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _seed_sections(conn: sqlite3.Connection) -> None:
+    for slug, title, description, hidden, order in SECTIONS:
+        conn.execute(
+            """INSERT INTO forum_sections (slug, title, description, is_hidden, sort_order)
+               VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT(slug) DO NOTHING""",
+            (slug, title, description, hidden, order),
+        )
+
+
+def _seed_demo(conn: sqlite3.Connection) -> None:
+    """Наполняет пустую базу демо-жизнью. Пароли: admin123 / 123456."""
+    if conn.execute("SELECT COUNT(*) AS c FROM users").fetchone()["c"] > 0:
+        return
+
+    demo_users = [
+        ("admin", "admin123", "Слежу за порядком с 2007 года. Не флудите — забаню.", 150, 1, "classic"),
+        ("KrivoyGraf", "123456", "Рисую мышкой. Без мышки — не рисую.", 112, 0, "classic"),
+        ("DJ_Vint", "123456", "Плёнка, винил и ночные рейвы. Nightcore — это диагноз.", 127, 0, "night"),
+        ("Lena2007", "123456", "Верните мой 2007-й!!!", 104, 0, "classic"),
+    ]
+
+    ids = {}
+    for i, (name, password, status, rating, is_admin, theme) in enumerate(demo_users):
+        cur = conn.execute(
+            """INSERT INTO users
+               (username, username_lower, password_hash, avatar, status, rating, theme,
+                is_admin, konami_used, created_at, last_seen)
+               VALUES (?, ?, ?, '', ?, ?, ?, ?, 0, ?, ?)""",
+            (
+                name,
+                name.casefold(),
+                hash_password(password),
+                status,
+                rating,
+                theme,
+                is_admin,
+                _ago(days=820 - i * 35),
+                _ago(minutes=4 + i * 7),
+            ),
+        )
+        ids[name] = cur.lastrowid
+
+    wall = [
+        (ids["admin"], None, "[b]Добро пожаловать на Флудилку![/b]\n\n"
+         "Это ламповый уголок рунета образца 2007 года: общая стена, форум, "
+         "граффити мышкой и голосовые с эффектами. Регистрируйтесь, но без СМС — почти.\n\n"
+         "[i]Ваш админ.[/i]", _ago(days=3)),
+        (ids["KrivoyGraf"], None, "Нарисовал граффити мышкой на общей стене. "
+         "Кто скажет, что криво — пусть сначала попробует сам.\n\n[spoiler]Мышка была с шариком.[/spoiler]", _ago(days=2, hours=4)),
+        (ids["DJ_Vint"], None, "Слушайте [b]Nightcore[/b] — это не музыка, это состояние души. "
+         "Скинул в аудиозаписи пару треков, качайте, пока сервер не лёг.", _ago(days=1, hours=9)),
+        (ids["Lena2007"], ids["admin"], "Админ, а почему у меня аватарка не грузится? "
+         "Я её с телефона через Bluetooth скинула. [quote]Слежу за порядком с 2007 года.[/quote]",
+         _ago(hours=18)),
+        (ids["admin"], ids["Lena2007"], "Потому что формат надо jpg или png, а не .3gp. "
+         "Загрузи в настройках — всё будет.", _ago(hours=15)),
+        (ids["DJ_Vint"], ids["KrivoyGraf"], "Заценил твоё граффити. Кривовато, но по-ламповому. "
+         "Нарисуй мне обложку для микстейпа >>1", _ago(hours=7)),
+    ]
+    for author, owner, text, created in wall:
+        conn.execute(
+            "INSERT INTO wall_posts (author_id, owner_id, text, graffiti, audio, created_at) VALUES (?, ?, ?, '', '', ?)",
+            (author, owner, text, created),
+        )
+
+    section_ids = {
+        row["slug"]: row["id"] for row in conn.execute("SELECT id, slug FROM forum_sections").fetchall()
+    }
+
+    def add_thread(slug, author, title, body, created, replies):
+        cur = conn.execute(
+            "INSERT INTO forum_threads (section_id, author_id, title, is_pinned, views, created_at, bumped_at) "
+            "VALUES (?, ?, ?, 0, ?, ?, ?)",
+            (section_ids[slug], ids[author], title, 40 + len(title), created, created),
+        )
+        thread_id = cur.lastrowid
+        conn.execute(
+            "INSERT INTO forum_posts (thread_id, author_id, text, created_at) VALUES (?, ?, ?, ?)",
+            (thread_id, ids[author], body, created),
+        )
+        last = created
+        for reply_author, reply_text, reply_created in replies:
+            conn.execute(
+                "INSERT INTO forum_posts (thread_id, author_id, text, created_at) VALUES (?, ?, ?, ?)",
+                (thread_id, ids[reply_author], reply_text, reply_created),
+            )
+            last = reply_created
+        conn.execute("UPDATE forum_threads SET bumped_at = ? WHERE id = ?", (last, thread_id))
+        return thread_id
+
+    add_thread(
+        "fludilka", "admin", "Кто из какого года? Перекличка олдов",
+        "[b]Итак, признавайтесь: кто с какого года в интернете?[/b]\n\n"
+        "Я с 2004-го, начинал с диалапа и гостевых книг. У кого ещё сохранился ICQ?",
+        _ago(days=6),
+        [
+            ("Lena2007", "С 2007-го! У меня был ICQ 6 и телефон Siemens. [i]Аська[/i] — это святое.", _ago(days=5, hours=20)),
+            ("DJ_Vint", "С 2003-го. Сидел на модеме, качал один трек за ночь.\n\n"
+             "[quote]У кого ещё сохранился ICQ?[/quote]\nУ меня номер помню до сих пор: 6 цифр, не скажу какие.", _ago(days=4, hours=2)),
+            ("KrivoyGraf", ">>1\nА я в 2007-м на uCoz первый сайт сделал. Там ещё счётчик посещений был с котами.", _ago(days=2, hours=3)),
+        ],
+    )
+    add_thread(
+        "fludilka", "KrivoyGraf", "Помогите настроить uCoz, не грузится баннер",
+        "Поставил себе на сайт баннер 468x60, а он не грузится. Может, хостинг кривой?\n"
+        "Кто шарит, подскажите. [spoiler]Скриншот прилагаю мысленно.[/spoiler]",
+        _ago(days=4, hours=6),
+        [
+            ("admin", "Проверь путь к картинке. Наверняка залил в /img/, а в коде /images/. "
+             "И без пробелов в имени файла, а то IE 6 обидится.", _ago(days=4, hours=1)),
+            ("DJ_Vint", "А ещё лучше — выкинь uCoz и напиши руками. Но это не точно.", _ago(days=3, hours=5)),
+        ],
+    )
+    add_thread(
+        "music", "DJ_Vint", "Nightcore — это грех или благословение?",
+        "Спорим тут с одним товарищем. Он говорит, что nightcore убивает песни, а я говорю, что это [b]ускоряет жизнь[/b].\n\n"
+        "Ваш вердикт? [color=#9D4EDD]Только честно.[/color]",
+        _ago(days=5),
+        [
+            ("Lena2007", "Обожаю nightcore! Особенно когда +30% и голос как у белки. >>1", _ago(days=4, hours=22)),
+            ("admin", "Главное — не включать это в 3 часа ночи соседям. А так — благословение.", _ago(days=3, hours=11)),
+            ("KrivoyGraf", "Грех. Но красивый. [i]Слушаю тайком.[/i]", _ago(days=1, hours=2)),
+        ],
+    )
+    add_thread(
+        "games", "Lena2007", "Во что играли в 2007?",
+        "Ностальгирую: [b]Герои 3[/b], [b]CS 1.6[/b], [b]NFS Most Wanted[/b], [b]Sims 2[/b].\n"
+        "А ещё был диск с 1000 играми, из которых работали три.\n\nКто во что залипал?",
+        _ago(days=8),
+        [
+            ("DJ_Vint", "Lineage 2, годами. И GTA San Andreas с модами на машины.", _ago(days=7, hours=14)),
+            ("KrivoyGraf", "Counter-Strike 1.6 на школьных компах по локалке. Лучшие времена.\n\n[quote]диск с 1000 играми[/quote]\nУ меня такой был, да.", _ago(days=6, hours=8)),
+            ("admin", "Всё перечисленное плюс Warcraft III. И не говорите, что это было давно.", _ago(days=5, hours=3)),
+        ],
+    )
+    add_thread(
+        "creative", "KrivoyGraf", "Рисую мышкой — оцените мои граффити",
+        "Выкладываю свои работы. Рисую в Paint мышкой, планшета нет и не будет.\n"
+        "Первая — «Кот в 2007-м». Вторая — «Админ спит». [spoiler]Вторая не сохранилась.[/spoiler]\n\n"
+        "Критикуйте, но не сильно.",
+        _ago(days=7),
+        [
+            ("Lena2007", "Кот милый! Особенно хвост. >>1", _ago(days=6, hours=20)),
+            ("DJ_Vint", "Для мышки — вполне. Сделай обложку к моему микстейпу, с меня трек.", _ago(days=6, hours=2)),
+            ("admin", "Залил бы в граффити на стену — там холст 400x200 и палитра из 12 цветов. "
+             "Как раз твой формат.", _ago(days=4, hours=9)),
+        ],
+    )
+    add_thread(
+        "bunker", "admin", "Инструкция для своих",
+        "Если ты это читаешь — значит, Konami-код сработал. Добро пожаловать в Бункер.\n\n"
+        "[b]Правила бункера:[/b]\n1. Не рассказывать про бункер.\n2. Флудить можно, но по-тихому.\n"
+        "3. [color=#B026FF]Пиксели — это искусство.[/color]",
+        _ago(days=30),
+        [
+            ("admin", "Проверка связи. Если видишь это — ты из своих.", _ago(days=29)),
+        ],
+    )
+
+    conn.execute(
+        "INSERT INTO messages (sender_id, recipient_id, subject, body, is_read, created_at) "
+        "VALUES (?, ?, ?, ?, 0, ?)",
+        (
+            ids["Lena2007"],
+            ids["admin"],
+            "Привет с 2007-го",
+            "Админ, привет! Тут так лампово, что я аж прослезилась.\n\n"
+            "Скажи, а можно как-то поменять тему на ночную? А то глаза устают от белого.\n\n"
+            "[i]Лена[/i]",
+            _ago(hours=5),
+        ),
+    )
+
+
+def _migrate_schema(conn: sqlite3.Connection) -> None:
+    """Аккуратно добавляет новые колонки в старые базы."""
+    columns = {
+        row["name"] for row in conn.execute("PRAGMA table_info(wall_posts)").fetchall()
+    }
+    if "photo" not in columns:
+        conn.execute("ALTER TABLE wall_posts ADD COLUMN photo TEXT NOT NULL DEFAULT ''")
+
+
+def init_db() -> None:
+    """Создаёт таблицы, разделы форума и демо-данные (однократно)."""
+    ensure_dirs()
+    with db() as conn:
+        conn.executescript(SCHEMA)
+        _migrate_schema(conn)
+        _seed_sections(conn)
+        _seed_demo(conn)

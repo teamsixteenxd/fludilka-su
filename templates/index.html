@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% from "macros.html" import wall_post, wall_form %}
+{% block title %}Флудилка.su — общая стена{% endblock %}
+{% block content %}
+
+<div class="panel">
+  <div class="panel-head">Общая стена</div>
+  <div class="panel-body welcome-body">
+    <div class="welcome-text">
+      <b>Добро пожаловать на Флудилку.su!</b>
+      Ламповый уголок рунета образца 2007 года: общая стена, форум с бампом,
+      граффити мышкой, голосовые с эффектами и письма в конвертах.
+      <div class="welcome-small">Здесь всё ещё 1024×768, Tahoma и злой админ.</div>
+    </div>
+    <div class="stat-row">
+      <div class="stat-box"><b>{{ stats.users }}</b><span>юзеров</span></div>
+      <div class="stat-box"><b>{{ stats.posts }}</b><span>сообщений</span></div>
+      <div class="stat-box"><b>{{ stats.threads }}</b><span>тем на форуме</span></div>
+      <div class="stat-box"><b>{{ stats.online }}</b><span>онлайн</span></div>
+    </div>
+  </div>
+</div>
+
+{% if user %}
+  <div class="panel">
+    <div class="panel-head">Новая запись</div>
+    <div class="panel-body">
+      {{ wall_form(user, target=None, suffix='common') }}
+    </div>
+  </div>
+{% else %}
+  <div class="panel login-prompt">
+    <div class="panel-head">Хочешь написать?</div>
+    <div class="panel-body">
+      <p>Чтобы писать на стене, нужен аккаунт. Регистрация без СМС, почти без нервов.</p>
+      <p><a class="btn btn-primary" href="/register">Зарегистрироваться</a> <a class="btn" href="/login">Войти</a></p>
+    </div>
+  </div>
+{% endif %}
+
+<div class="feed-title">Последние записи</div>
+<div class="wall-feed">
+  {% for post in posts %}
+    {{ wall_post(post, user) }}
+  {% else %}
+    <div class="empty-block">На стене пока тихо. Будь первым, кто напишет в 2026-м.</div>
+  {% endfor %}
+</div>
+
+{% if top_photos %}
+<div class="panel photo-strip">
+  <div class="panel-head">Свежие фотки <span class="panel-head-note">{{ stats.photos }} всего</span></div>
+  <div class="panel-body">
+    <div class="photo-strip-grid">
+      {% for photo in top_photos %}
+        <a class="photo-thumb" href="{{ photo.photo }}" target="_blank" rel="noopener"
+           title="{{ photo.username }} · {{ photo.created_at|ago }}">
+          <img src="{{ photo.photo }}" alt="Фото от {{ photo.username }}" loading="lazy">
+        </a>
+      {% endfor %}
+    </div>
+    <div class="track-strip-foot"><a href="/photos">Все фотки →</a></div>
+  </div>
+</div>
+{% endif %}
+
+{% if top_tracks %}
+<div class="panel tracks-strip">
+  <div class="panel-head">Свежие аудиозаписи</div>
+  <div class="panel-body">
+    <div class="track-chips">
+      {% for track in top_tracks %}
+        <button type="button" class="track-chip"
+                data-play-src="{{ track.filename }}"
+                data-play-title="{{ track.artist }} — {{ track.title }}">
+          <span class="track-chip-icon">♪</span>
+          <span class="track-chip-text"><b>{{ track.artist }}</b> — {{ track.title }}</span>
+        </button>
+      {% endfor %}
+    </div>
+    <div class="track-strip-foot"><a href="/audio">Все аудиозаписи →</a></div>
+  </div>
+</div>
+{% endif %}
+
+{% endblock %}

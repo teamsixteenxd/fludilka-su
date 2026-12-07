@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% from "macros.html" import avatar %}
+{% block title %}Письма — Флудилка.su{% endblock %}
+{% block content %}
+
+{% if mode == 'list' %}
+  <div class="panel">
+    <div class="panel-head">Почтовый ящик</div>
+    <div class="panel-body mail-top">
+      <div class="mail-tabs">
+        <a href="/messages?box=inbox" class="{{ 'active' if box == 'inbox' }}">Входящие <span class="tab-count">{{ counts.inbox }}</span>{% if counts.unread %}<span class="tab-unread">{{ counts.unread }} новых</span>{% endif %}</a>
+        <a href="/messages?box=sent" class="{{ 'active' if box == 'sent' }}">Исходящие <span class="tab-count">{{ counts.sent }}</span></a>
+      </div>
+      <a href="/messages/new" class="btn btn-primary">Написать письмо</a>
+    </div>
+
+    {% if letters %}
+      <table class="mail-table">
+        <thead>
+          <tr>
+            <th class="col-mail-icon"></th>
+            <th>{{ 'Кому' if box == 'sent' else 'От кого' }}</th>
+            <th>Тема</th>
+            <th class="col-last">Дата</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for letter in letters %}
+            <tr class="{{ 'unread' if box == 'inbox' and not letter.is_read }}">
+              <td class="col-mail-icon">
+                <span class="mail-icon">{{ '✉' if box == 'inbox' and not letter.is_read else '□' }}</span>
+              </td>
+              <td class="mail-peer">
+                <a href="/profile/{{ letter.peer }}">{{ letter.peer }}</a>
+              </td>
+              <td>
+                <a href="/messages/{{ letter.id }}" class="mail-subject">{{ letter.subject }}</a>
+                {% if box == 'inbox' and not letter.is_read %}<span class="tag-new">не прочитано</span>{% endif %}
+              </td>
+              <td class="col-last muted">{{ letter.created_at|dt }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <div class="panel-body empty-block">
+        {% if box == 'sent' %}Ты ещё никому не писал. Почтальон скучает.{% else %}Входящих нет. Тишина, как в интернете 2007-го после полуночи.{% endif %}
+      </div>
+    {% endif %}
+  </div>
+
+{% elif mode == 'view' %}
+  <div class="breadcrumb"><a href="/messages">Письма</a> <span>→</span> {{ letter.subject }}</div>
+  <div class="mail-paper">
+    <div class="mail-paper-head">
+      <div class="mail-paper-subject">{{ letter.subject }}</div>
+      <div class="mail-paper-meta">
+        От: <a href="/profile/{{ letter.sender_name }}">{{ letter.sender_name }}</a>
+        · Кому: <a href="/profile/{{ letter.recipient_name }}">{{ letter.recipient_name }}</a>
+        · {{ letter.created_at|dt }}
+      </div>
+    </div>
+    <div class="mail-paper-body bb">{{ letter.body|bbcode|safe }}</div>
+    <div class="mail-paper-foot">
+      <a class="btn" href="/messages">← К ящику</a>
+      <a class="btn btn-primary"
+         href="/messages/new?to={{ letter.sender_name if letter.sender_id != user.id else letter.recipient_name }}&subject={{ ('Re: ' ~ letter.subject)|urlencode }}">Ответить</a>
+    </div>
+  </div>
+
+{% else %}
+  <div class="breadcrumb"><a href="/messages">Письма</a> <span>→</span> Новое письмо</div>
+  <div class="panel">
+    <div class="panel-head">Написать письмо</div>
+    <div class="panel-body">
+      <form action="/messages/new" method="post" class="mail-form">
+        <label class="field">
+          <span>Кому (логин)</span>
+          <input type="text" name="recipient" maxlength="20" value="{{ to }}" required placeholder="Например, admin">
+        </label>
+        <label class="field">
+          <span>Тема</span>
+          <input type="text" name="subject" maxlength="150" value="{{ subject }}" required placeholder="О чём письмо?">
+        </label>
+        <label class="field">
+          <span>Текст письма (BB-коды поддерживаются)</span>
+          <textarea name="body" rows="10" maxlength="20000" required placeholder="Здравствуй, ламповый человек..."></textarea>
+        </label>
+        <div class="mail-form-foot">
+          <span class="wall-bb-hint">[b] [i] [u] [s] [quote] [spoiler] [color=#45688E]</span>
+          <button type="submit" class="btn btn-primary">Отправить письмо</button>
+        </div>
+      </form>
+    </div>
+  </div>
+{% endif %}
+
+{% endblock %}

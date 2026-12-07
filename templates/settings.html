@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% from "macros.html" import avatar %}
+{% block title %}Настройки — Флудилка.su{% endblock %}
+{% block content %}
+
+<div class="panel">
+  <div class="panel-head">Настройки профиля</div>
+  <div class="panel-body">
+    <div class="settings-user">
+      {{ avatar(user, 'avatar-80') }}
+      <div>
+        <b>{{ user.username }}</b>
+        <div class="muted">Логин менять нельзя — в 2007-м к этому относились серьёзно.</div>
+        <div class="muted">Рейтинг: {{ user.rating|int }}% · На сайте с {{ user.created_at|date }}</div>
+      </div>
+    </div>
+
+    <form action="/settings" method="post" class="settings-form">
+      <label class="field">
+        <span>Статус (одна строка, до 140 символов)</span>
+        <input type="text" name="status" maxlength="140" value="{{ user.status }}" placeholder="Например: Верните мой 2007-й">
+      </label>
+      <label class="field">
+        <span>Тема оформления</span>
+        <select name="theme">
+          <option value="classic" {{ 'selected' if user.theme == 'classic' }}>Классика 2007 (светлая)</option>
+          <option value="night" {{ 'selected' if user.theme == 'night' }}>Ночной Андеграунд (тёмная)</option>
+        </select>
+      </label>
+      <button type="submit" class="btn btn-primary">Сохранить</button>
+    </form>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head">Аватарка</div>
+  <div class="panel-body">
+    <div class="avatar-settings">
+      {{ avatar(user, 'avatar-120') }}
+      <div>
+        <form action="/settings/avatar" method="post" enctype="multipart/form-data" class="inline-form">
+          <label class="file-label">Файл (PNG, JPG, GIF, WEBP, до 6 МБ)
+            <input type="file" name="file" accept="image/png,image/jpeg,image/gif,image/webp" required>
+          </label>
+          <button type="submit" class="btn btn-primary">Загрузить аватарку</button>
+        </form>
+        <div class="muted">Аватарка обрежется в квадрат и сожмётся в WebP. Без неё — дефолтный силуэт.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head">Смена пароля</div>
+  <div class="panel-body">
+    <form action="/settings/password" method="post" class="settings-form">
+      <label class="field">
+        <span>Текущий пароль</span>
+        <input type="password" name="current_password" autocomplete="current-password" required>
+      </label>
+      <label class="field">
+        <span>Новый пароль (4–64 символа)</span>
+        <input type="password" name="new_password" autocomplete="new-password" required>
+      </label>
+      <label class="field">
+        <span>Новый пароль ещё раз</span>
+        <input type="password" name="new_password2" autocomplete="new-password" required>
+      </label>
+      <button type="submit" class="btn btn-primary">Изменить пароль</button>
+    </form>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head">Служебная информация</div>
+  <div class="panel-body">
+    <table class="info-table">
+      <tr><td>Всего юзеров</td><td>{{ stats.users }}</td></tr>
+      <tr><td>Сообщений на стене</td><td>{{ stats.wall }}</td></tr>
+      <tr><td>Сообщений на форуме</td><td>{{ stats.forum }}</td></tr>
+      <tr><td>Тем на форуме</td><td>{{ stats.threads }}</td></tr>
+      <tr><td>Фоток на стенах</td><td>{{ stats.photos }}</td></tr>
+      <tr><td>Онлайн сейчас</td><td>{{ stats.online }}</td></tr>
+    </table>
+    <div class="muted settings-secret-hint">
+      Говорят, если набрать Konami-код на любой странице, откроется что-то секретное.
+    </div>
+  </div>
+</div>
+
+{% endblock %}

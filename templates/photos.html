@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% from "macros.html" import avatar %}
+{% block title %}Фотки — Флудилка.su{% endblock %}
+{% block content %}
+
+<div class="panel">
+  <div class="panel-head">Фотки <span class="panel-head-note">{{ photos|length }}</span></div>
+  <div class="panel-body section-desc">
+    Всё, что пользователи прикрепили к записям. Картинки автоматически сжимаются
+    в WebP, чтобы флешка не забивалась за один вечер.
+  </div>
+</div>
+
+{% if photos %}
+<div class="photo-grid">
+  {% for photo in photos %}
+    <article class="photo-card" id="photo-{{ photo.id }}">
+      <a class="photo-card-img" href="{{ photo.photo }}" target="_blank" rel="noopener">
+        <img src="{{ photo.photo }}" alt="Фото от {{ photo.username }}" loading="lazy">
+      </a>
+      <div class="photo-card-body">
+        <div class="photo-card-head">
+          {{ avatar(photo, 'avatar-40') }}
+          <div class="photo-card-who">
+            <a href="/profile/{{ photo.username }}">{{ photo.username }}</a>
+            <span>{{ photo.created_at|ago }}</span>
+          </div>
+          <span class="photo-card-likes" title="Нравится">♥ {{ photo.likes }}</span>
+        </div>
+        {% if photo.text %}
+          <div class="photo-card-text bb">{{ photo.text|bbcode|safe }}</div>
+        {% endif %}
+        <div class="photo-card-foot">
+          {% if photo.owner_id and photo.owner_username %}
+            <a href="/profile/{{ photo.owner_username }}#wall-{{ photo.id }}">на стене {{ photo.owner_username }}</a>
+          {% else %}
+            <a href="/#wall-{{ photo.id }}">на общей стене</a>
+          {% endif %}
+        </div>
+      </div>
+    </article>
+  {% endfor %}
+</div>
+{% else %}
+  <div class="empty-block">Фоток пока нет. Прикрепи первую к записи на стене — и она появится здесь.</div>
+{% endif %}
+
+{% endblock %}

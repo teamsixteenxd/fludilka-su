@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% block title %}{% if section %}{{ section.title }}{% else %}Форум{% endif %} — Флудилка.su{% endblock %}
+{% block content %}
+
+{% if section %}
+  <div class="breadcrumb"><a href="/forum">Форум</a> <span>→</span> {{ section.title }}</div>
+
+  <div class="panel">
+    <div class="panel-head">{{ section.title }}{% if section.is_hidden %} <span class="tag-secret">скрытый раздел</span>{% endif %}</div>
+    <div class="panel-body section-desc">
+      {{ section.description }}
+      {% if section.is_hidden %}<div class="secret-desc">Ты видишь этот раздел, потому что знаешь код. Не рассказывай всем.</div>{% endif %}
+    </div>
+  </div>
+
+  {% if user %}
+    <details class="panel new-thread-toggle">
+      <summary class="panel-head">+ Создать новую тему</summary>
+      <div class="panel-body">
+        <form action="/forum/s/{{ section.slug }}/new" method="post" class="thread-form">
+          <label class="field">
+            <span>Заголовок темы</span>
+            <input type="text" name="title" maxlength="120" minlength="3" required placeholder="О чём поговорим?">
+          </label>
+          <label class="field">
+            <span>Первое сообщение (BB-коды поддерживаются)</span>
+            <textarea name="text" rows="5" maxlength="20000" required placeholder="[b]Жирно[/b], [i]курсив[/i], [quote]цитата[/quote], [spoiler]секрет[/spoiler]"></textarea>
+          </label>
+          <div class="wall-bb-hint">[b] [i] [u] [s] [quote] [spoiler] [color=#45688E] · ссылки на посты: &gt;&gt;15</div>
+          <button type="submit" class="btn btn-primary">Создать тему</button>
+        </form>
+      </div>
+    </details>
+  {% endif %}
+
+  <div class="panel">
+    <div class="panel-head">Темы <span class="panel-head-note">{{ threads|length }}</span></div>
+    <table class="forum-table">
+      <thead>
+        <tr>
+          <th>Тема</th>
+          <th class="col-num">Ответов</th>
+          <th class="col-num">Просм.</th>
+          <th class="col-last">Последний</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for t in threads %}
+          <tr>
+            <td>
+              <div class="thread-cell">
+                <span class="thread-icon">▸</span>
+                <div>
+                  <a href="/forum/thread/{{ t.id }}" class="thread-title">{{ t.title }}</a>
+                  {% if t.is_pinned %}<span class="tag-pin">закреплено</span>{% endif %}
+                  <div class="thread-sub">автор <a href="/profile/{{ t.username }}">{{ t.username }}</a> · создано {{ t.created_at|ago }}</div>
+                </div>
+              </div>
+            </td>
+            <td class="col-num">{{ t.replies }}</td>
+            <td class="col-num">{{ t.views }}</td>
+            <td class="col-last">
+              {% if t.last_author %}
+                <a href="/profile/{{ t.last_author }}">{{ t.last_author }}</a><br>
+                <span class="muted">{{ t.last_post_at|ago }}</span>
+              {% else %}—{% endif %}
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="4" class="empty">Тем пока нет. Создай первую — стань легендой раздела.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+{% else %}
+  <div class="panel">
+    <div class="panel-head">Форум Флудилки</div>
+    <div class="panel-body section-desc">
+      Старый добрый форум с бампом: ответил — тема поднялась наверх. Без лайков, без алгоритмов.
+      Только ты, текст и злой админ.
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">Разделы</div>
+    <table class="forum-table sections-table">
+      <thead>
+        <tr>
+          <th>Раздел</th>
+          <th class="col-num">Тем</th>
+          <th class="col-num">Сообщений</th>
+          <th class="col-last">Активность</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in sections %}
+          <tr class="{{ 'hidden-section' if s.is_hidden }}">
+            <td>
+              <div class="thread-cell">
+                <span class="section-icon">{{ '☠' if s.is_hidden else s.title[0] }}</span>
+                <div>
+                  <a href="/forum/s/{{ s.slug }}" class="thread-title">{{ s.title }}</a>
+                  {% if s.is_hidden %}<span class="tag-secret">секретно</span>{% endif %}
+                  <div class="thread-sub">{{ s.description }}</div>
+                </div>
+              </div>
+            </td>
+            <td class="col-num">{{ s.threads_count }}</td>
+            <td class="col-num">{{ s.posts_count }}</td>
+            <td class="col-last">
+              {% if s.last_activity %}{{ s.last_activity|ago }}{% else %}тишина{% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">Свежие темы <span class="panel-head-note">бамп!</span></div>
+    <div class="panel-body recent-threads">
+      {% for t in recent %}
+        <div class="recent-thread">
+          <div class="recent-main">
+            <a href="/forum/thread/{{ t.id }}" class="recent-title">{{ t.title }}</a>
+            <div class="recent-sub">{{ t.section_title }} · автор <a href="/profile/{{ t.username }}">{{ t.username }}</a></div>
+          </div>
+          <div class="recent-meta">{{ t.bumped_at|ago }}<br><span>{{ t.views }} просм.</span></div>
+        </div>
+      {% else %}
+        <div class="empty-block">Пока ни одной темы.</div>
+      {% endfor %}
+    </div>
+  </div>
+{% endif %}
+
+{% endblock %}

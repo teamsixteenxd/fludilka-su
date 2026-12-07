@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% from "macros.html" import wall_post, wall_form, avatar %}
+{% block title %}{{ profile_user.username }} — Флудилка.su{% endblock %}
+{% block content %}
+
+<div class="panel profile-card">
+  <div class="profile-cover">
+    <div class="profile-cover-text">профиль образца 2007 года</div>
+  </div>
+  <div class="profile-main">
+    <div class="profile-avatar-box">{{ avatar(profile_user, 'avatar-120') }}</div>
+    <div class="profile-info">
+      <div class="profile-name-row">
+        <h1 class="profile-name">{{ profile_user.username }}</h1>
+        {% if profile_user.is_admin %}<span class="tag-admin">админ</span>{% endif %}
+        {% if is_me %}<a class="profile-edit-link" href="/settings">настройки</a>{% endif %}
+      </div>
+
+      <div class="profile-status">
+        {% if is_me %}
+          <span class="status-edit" data-status-edit data-status="{{ profile_user.status }}"
+                title="Кликни, чтобы изменить статус">{{ profile_user.status or 'Нажми, чтобы написать статус...' }}</span>
+        {% else %}
+          {{ profile_user.status or 'Статус не задан. Скромный человек.' }}
+        {% endif %}
+      </div>
+
+      <div class="profile-meta">
+        На сайте с {{ profile_user.created_at|date }} · Был(а) {{ profile_user.last_seen|ago }}
+      </div>
+
+      <div class="rating">
+        <div class="rating-label">Рейтинг: <b>{{ profile_user.rating|int }}%</b></div>
+        <div class="rating-bar"><div style="width: {{ [profile_user.rating, 100]|min }}%"></div></div>
+        <div class="rating-note">Растёт за посты, граффити и секретные коды.</div>
+      </div>
+
+      <div class="profile-stats">
+        <div class="profile-stat"><b>{{ stats.wall }}</b><span>записей на стене</span></div>
+        <div class="profile-stat"><b>{{ stats.forum }}</b><span>сообщений на форуме</span></div>
+        <div class="profile-stat"><b>{{ stats.threads }}</b><span>тем создано</span></div>
+        <div class="profile-stat"><b>{{ stats.photos }}</b><span>фото</span></div>
+        <div class="profile-stat"><b>{{ profile_user.rating|int }}%</b><span>рейтинг</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% if user %}
+  <div class="panel">
+    <div class="panel-head">
+      {% if is_me %}Запись на своей стене{% else %}Написать на стене {{ profile_user.username }}{% endif %}
+    </div>
+    <div class="panel-body">
+      {{ wall_form(user, target=profile_user.username, suffix='profile') }}
+    </div>
+  </div>
+{% else %}
+  <div class="panel login-prompt">
+    <div class="panel-head">Стена {{ profile_user.username }}</div>
+    <div class="panel-body">
+      <p>Чтобы оставить запись, <a href="/login">войди</a> или <a href="/register">зарегистрируйся</a>.</p>
+    </div>
+  </div>
+{% endif %}
+
+<div class="feed-title">Записи на стене <span class="feed-count">{{ posts|length }}</span></div>
+<div class="wall-feed">
+  {% for post in posts %}
+    {{ wall_post(post, user) }}
+  {% else %}
+    <div class="empty-block">Стена пустая, как дискета в 2007-м. Оставь первую запись.</div>
+  {% endfor %}
+</div>
+
+{% endblock %}
