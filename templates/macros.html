@@ -33,7 +33,7 @@
   {% endif %}
 {%- endmacro %}
 
-{% macro wall_post(post, me) -%}
+{% macro wall_post(post, me, post_tags=None) -%}
 <article class="wall-post" id="wall-{{ post.id }}">
   <div class="wall-avatar">{{ avatar(post, 'avatar-50') }}</div>
   <div class="wall-main">
@@ -46,6 +46,13 @@
     </div>
     {% if post.text %}
       <div class="wall-text bb">{{ post.text|bbcode|safe }}</div>
+    {% endif %}
+    {% if post_tags and post_tags.get(post.id) %}
+      <div class="post-tags">
+        {% for t in post_tags.get(post.id) %}
+          <a href="/tag/{{ t.slug }}" class="tag-chip">#{{ t.name }}</a>
+        {% endfor %}
+      </div>
     {% endif %}
     {% if post.photo %}
       <div class="wall-photo">

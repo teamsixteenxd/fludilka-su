@@ -374,6 +374,23 @@ def index(request: Request):
                 "UPDATE users SET last_wall_seen = ? WHERE id = ?",
                 (database.now_str(), user["id"]),
             )
+    # Tags for wall posts
+    post_tags = {}
+    if user is not None:
+        post_ids = [p["id"] for p in posts]
+        if post_ids:
+            placeholders = ",".join("?" for _ in post_ids)
+            rows = conn.execute(
+                f"""SELECT wpt.wall_post_id, t.id, t.name, t.slug
+                       FROM wall_post_tags wpt
+                       JOIN tags t ON t.id = wpt.tag_id
+                       WHERE wpt.wall_post_id IN ({placeholders})""",
+                post_ids,
+            ).fetchall()
+            for r in rows:
+                post_tags.setdefault(r["wall_post_id"], []).append(
+                    {"id": r["id"], "name": r["name"], "slug": r["slug"]}
+                )
     pages = max(1, (total + per_page - 1) // per_page)
     return render(
         request,
@@ -388,6 +405,7 @@ def index(request: Request):
         page=page,
         pages=pages,
         new_wall=new_wall,
+        post_tags=post_tags,
     )
 
 
@@ -462,6 +480,7 @@ async def wall_post(
                 back + f"#wall-{post_id}",
             )
         _notify_mentions(conn, text, user["id"], back + f"#wall-{post_id}")
+        database.save_tags_for_entity(conn, "wall", post_id, text)
 
     return redirect(back, msg="Запись опубликована.")
 
@@ -774,6 +793,22 @@ def profile_page(username: str, request: Request):
                ORDER BY w.id DESC LIMIT 60""",
             (viewer_id, profile_user["id"]),
         ).fetchall()
+        # Tags for wall posts
+        post_tags = {}
+        post_ids = [p["id"] for p in posts]
+        if post_ids:
+            placeholders = ",".join("?" for _ in post_ids)
+            rows = conn.execute(
+                f"""SELECT wpt.wall_post_id, t.id, t.name, t.slug
+                       FROM wall_post_tags wpt
+                       JOIN tags t ON t.id = wpt.tag_id
+                       WHERE wpt.wall_post_id IN ({placeholders})""",
+                post_ids,
+            ).fetchall()
+            for r in rows:
+                post_tags.setdefault(r["wall_post_id"], []).append(
+                    {"id": r["id"], "name": r["name"], "slug": r["slug"]}
+                )
         stats = {
             "wall": conn.execute(
                 "SELECT COUNT(*) AS c FROM wall_posts WHERE owner_id = ?", (profile_user["id"],)
@@ -823,6 +858,7 @@ def profile_page(username: str, request: Request):
         user=me,
         profile_user=profile_user,
         posts=posts,
+        post_tags=post_tags,
         stats=stats,
         is_me=is_me,
         friends=friends,
@@ -1413,11 +1449,16 @@ def forum_thread(thread_id: int, request: Request):
             reactions = {}
             my_reactions = {}
             subscribed = False
+    # Tags for each post
+    post_tags = {}
+    for p in posts:
+        post_tags[p["id"]] = database.get_tags_for_forum_post(conn, p["id"])
     pages = max(1, (total_posts + per_page - 1) // per_page)
     return render(
         request, "thread.html", user=user, thread=thread, posts=posts,
         page=page, pages=pages, total_posts=total_posts,
         reactions=reactions, my_reactions=my_reactions, subscribed=subscribed,
+        post_tags=post_tags,
     )
 
 
@@ -1464,6 +1505,7 @@ def forum_reply(
         )
         _notify_refs(conn, text, user["id"], thread_id)
         _notify_mentions(conn, text, user["id"], f"{back}#post-{post_id}")
+        database.save_tags_for_entity(conn, "forum", post_id, text)
     return redirect(f"{back}#post-{post_id}", msg="Ответ добавлен, тема поднята.")
 
 
@@ -2034,6 +2076,33 @@ def _fts_query(query: str) -> str:
         return ""
     escaped = [f'"{t.replace(chr(34), chr(34) + chr(34))}"' for t in terms]
     return " OR ".join(escaped)
+
+
+@app.get("/tags")
+def tags_page(request: Request):
+    user = auth.get_current_user(request)
+    with database.db() as conn:
+        tags = get_all_tags(conn)
+    return render(request, "tags.html", user=user, tags=tags)
+
+
+@app.get("/tag/{slug}")
+def tag_page(request: Request, slug: str):
+    user = auth.get_current_user(request)
+    with database.db() as conn:
+        tag = conn.execute("SELECT * FROM tags WHERE slug = ?", (slug,)).fetchone()
+        if tag is None:
+            raise HTTPException(status_code=404)
+        wall_posts = get_tag_wall_posts(conn, slug)
+        forum_posts = get_tag_forum_posts(conn, slug)
+    return render(
+        request,
+        "tag.html",
+        user=user,
+        tag=dict(tag),
+        wall_posts=wall_posts,
+        forum_posts=forum_posts,
+    )
 
 
 @app.get("/search")

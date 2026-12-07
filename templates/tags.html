@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Теги — Флудилка.su{% endblock %}
+{% block content %}
+
+<div class="panel">
+  <div class="panel-head">Теги</div>
+  <div class="panel-body">
+    {% if tags %}
+      <div class="tag-cloud">
+        {% for t in tags %}
+          <a href="/tag/{{ t.slug }}" class="tag-link tag-size-{{ 'small' if t.total < 3 else 'medium' if t.total < 6 else 'large' }}">
+            #{{ t.name }}
+            <span class="tag-count">{{ t.total }}</span>
+          </a>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty-block">Тегов пока нет. Добавьте #хэштег в запись или пост форума.</div>
+    {% endif %}
+  </div>
+</div>
+
+{% endblock %}

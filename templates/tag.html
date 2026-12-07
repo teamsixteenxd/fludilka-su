@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}#{{ tag.name }} — Флудилка.su{% endblock %}
+{% block content %}
+
+<div class="panel">
+  <div class="panel-head">Тег #{{ tag.name }}</div>
+  <div class="panel-body">
+    <div class="muted">Создан {{ tag.created_at|date }}</div>
+  </div>
+</div>
+
+{% if wall_posts or forum_posts %}
+  <div class="panel">
+    <div class="panel-head">Записи на стене</div>
+    <div class="panel-body">
+      {% if wall_posts %}
+        <div class="admin-list">
+          {% for p in wall_posts %}
+            <div class="admin-row">
+              <div class="admin-row-main">
+                <a href="/profile/{{ p.username }}">{{ p.username }}</a>
+                <span class="muted">· {{ p.created_at|ago }}</span>
+                <div class="bb wall-text">{{ p.text|bbcode|safe }}</div>
+                {% if p.photo %}
+                  <img src="{{ p.photo }}" alt="Фото" class="wall-photo thumb" loading="lazy">
+                {% endif %}
+                {% if p.album %}
+                  <span class="muted">Альбом: {{ p.album }}</span>
+                {% endif %}
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="empty-block">Записей на стене с этим тегом нет.</div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">Посты форума</div>
+    <div class="panel-body">
+      {% if forum_posts %}
+        <div class="admin-list">
+          {% for p in forum_posts %}
+            <div class="admin-row">
+              <div class="admin-row-main">
+                <a href="/forum/thread/{{ p.thread_id }}#post-{{ p.id }}">{{ p.thread_title }}</a>
+                <span class="muted">· автор <a href="/profile/{{ p.username }}">{{ p.username }}</a> · {{ p.created_at|ago }}</span>
+                <div class="bb forum-post-text">{{ p.text|bbcode|safe }}</div>
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="empty-block">Постов форума с этим тегом нет.</div>
+      {% endif %}
+    </div>
+  </div>
+{% else %}
+  <div class="panel">
+    <div class="panel-body empty-block">Ничего не найдено по тегу #{{ tag.name }}.</div>
+  </div>
+{% endif %}
+
+{% endblock %}

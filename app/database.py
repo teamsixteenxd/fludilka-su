@@ -212,6 +212,26 @@ CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status, id);
 CREATE INDEX IF NOT EXISTS idx_friendships_user ON friendships(user_id, status);
 CREATE INDEX IF NOT EXISTS idx_poll_options ON poll_options(poll_id, sort_order);
 
+CREATE TABLE IF NOT EXISTS tags (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    slug TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS wall_post_tags (
+    wall_post_id INTEGER NOT NULL REFERENCES wall_posts(id) ON DELETE CASCADE,
+    tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+    PRIMARY KEY (wall_post_id, tag_id)
+);
+CREATE TABLE IF NOT EXISTS forum_post_tags (
+    forum_post_id INTEGER NOT NULL REFERENCES forum_posts(id) ON DELETE CASCADE,
+    tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+    PRIMARY KEY (forum_post_id, tag_id)
+);
+CREATE INDEX IF NOT EXISTS idx_tags_slug ON tags(slug);
+CREATE INDEX IF NOT EXISTS idx_wall_post_tags_tag ON wall_post_tags(tag_id);
+CREATE INDEX IF NOT EXISTS idx_forum_post_tags_tag ON forum_post_tags(tag_id);
+
 CREATE TABLE IF NOT EXISTS admin_audit_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     admin_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -555,6 +575,22 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
             created_at TEXT NOT NULL,
             UNIQUE(thread_id, user_id)
         )""",
+        """CREATE TABLE IF NOT EXISTS tags (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE,
+            slug TEXT NOT NULL UNIQUE,
+            created_at TEXT NOT NULL
+        )""",
+        """CREATE TABLE IF NOT EXISTS wall_post_tags (
+            wall_post_id INTEGER NOT NULL REFERENCES wall_posts(id) ON DELETE CASCADE,
+            tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+            PRIMARY KEY (wall_post_id, tag_id)
+        )""",
+        """CREATE TABLE IF NOT EXISTS forum_post_tags (
+            forum_post_id INTEGER NOT NULL REFERENCES forum_posts(id) ON DELETE CASCADE,
+            tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+            PRIMARY KEY (forum_post_id, tag_id)
+        )""",
     ]
     for ddl in new_tables:
         conn.execute(ddl)
@@ -566,6 +602,9 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_subscriptions_user ON topic_subscriptions(user_id)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token_hash)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_tags_slug ON tags(slug)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_wall_post_tags_tag ON wall_post_tags(tag_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_forum_post_tags_tag ON forum_post_tags(tag_id)")
 
 
 def notify(conn: sqlite3.Connection, user_id: int, actor_id: int | None, kind: str, text: str, url: str = "") -> None:
@@ -577,6 +616,133 @@ def notify(conn: sqlite3.Connection, user_id: int, actor_id: int | None, kind: s
            VALUES (?, ?, ?, ?, ?, 0, ?)""",
         (user_id, actor_id, kind, text, url, now_str()),
     )
+
+
+def extract_hashtags(text: str) -> list[str]:
+    """Извлекает хэштеги #слово из текста. Возвращает список уникальных имён без #."""
+    import re
+    tags = re.findall(r'#([A-Za-zА-Яа-яЁё0-9_]{2,30})', text)
+    # Уникальные, сохраняя порядок
+    seen = set()
+    result = []
+    for t in tags:
+        key = t.lower()
+        if key not in seen:
+            seen.add(key)
+            result.append(t)
+    return result
+
+
+def _get_or_create_tag(conn: sqlite3.Connection, name: str) -> int:
+    """Возвращает id тега, создавая его при необходимости."""
+    slug = name.lower()
+    row = conn.execute("SELECT id FROM tags WHERE slug = ?", (slug,)).fetchone()
+    if row:
+        return row["id"]
+    cur = conn.execute(
+        "INSERT INTO tags (name, slug, created_at) VALUES (?, ?, ?)",
+        (name, slug, now_str()),
+    )
+    return cur.lastrowid
+
+
+def save_tags_for_entity(
+    conn: sqlite3.Connection,
+    entity_type: str,
+    entity_id: int,
+    text: str,
+) -> None:
+    """Извлекает хэштеги из текста и привязывает их к сущности (стена или форум)."""
+    tag_names = extract_hashtags(text)
+    if not tag_names:
+        return
+
+    # Удаляем старые привязки
+    if entity_type == "wall":
+        conn.execute("DELETE FROM wall_post_tags WHERE wall_post_id = ?", (entity_id,))
+        for name in tag_names:
+            tag_id = _get_or_create_tag(conn, name)
+            conn.execute(
+                "INSERT OR IGNORE INTO wall_post_tags (wall_post_id, tag_id) VALUES (?, ?)",
+                (entity_id, tag_id),
+            )
+    elif entity_type == "forum":
+        conn.execute("DELETE FROM forum_post_tags WHERE forum_post_id = ?", (entity_id,))
+        for name in tag_names:
+            tag_id = _get_or_create_tag(conn, name)
+            conn.execute(
+                "INSERT OR IGNORE INTO forum_post_tags (forum_post_id, tag_id) VALUES (?, ?)",
+                (entity_id, tag_id),
+            )
+
+
+def get_tags_for_wall_post(conn: sqlite3.Connection, post_id: int) -> list[dict]:
+    """Возвращает теги для записи на стене."""
+    rows = conn.execute(
+        """SELECT t.id, t.name, t.slug
+           FROM tags t
+           JOIN wall_post_tags wpt ON wpt.tag_id = t.id
+           WHERE wpt.wall_post_id = ?
+           ORDER BY t.name""",
+        (post_id,),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_tags_for_forum_post(conn: sqlite3.Connection, post_id: int) -> list[dict]:
+    """Возвращает теги для поста форума."""
+    rows = conn.execute(
+        """SELECT t.id, t.name, t.slug
+           FROM tags t
+           JOIN forum_post_tags fpt ON fpt.tag_id = t.id
+           WHERE fpt.forum_post_id = ?
+           ORDER BY t.name""",
+        (post_id,),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_tag_wall_posts(conn: sqlite3.Connection, slug: str, limit: int = 50) -> list[dict]:
+    """Возвращает записи на стене по тегу."""
+    rows = conn.execute(
+        """SELECT w.id, w.text, w.created_at, w.photo, w.album, u.username, u.avatar
+           FROM wall_posts w
+           JOIN users u ON u.id = w.author_id
+           JOIN wall_post_tags wpt ON wpt.wall_post_id = w.id
+           JOIN tags t ON t.id = wpt.tag_id
+           WHERE t.slug = ? AND (w.owner_id IS NULL OR w.owner_id = w.author_id)
+           ORDER BY w.id DESC LIMIT ?""",
+        (slug, limit),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_tag_forum_posts(conn: sqlite3.Connection, slug: str, limit: int = 50) -> list[dict]:
+    """Возвращает посты форума по тегу."""
+    rows = conn.execute(
+        """SELECT p.id, p.text, p.created_at, p.thread_id, t.title AS thread_title, u.username, u.avatar
+           FROM forum_posts p
+           JOIN users u ON u.id = p.author_id
+           JOIN forum_post_tags fpt ON fpt.forum_post_id = p.id
+           JOIN tags t ON t.id = fpt.tag_id
+           JOIN forum_threads th ON th.id = p.thread_id
+           WHERE t.slug = ?
+           ORDER BY p.id DESC LIMIT ?""",
+        (slug, limit),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_all_tags(conn: sqlite3.Connection) -> list[dict]:
+    """Возвращает все теги с количеством записей."""
+    rows = conn.execute(
+        """SELECT t.id, t.name, t.slug, t.created_at,
+                  (SELECT COUNT(*) FROM wall_post_tags wpt WHERE wpt.tag_id = t.id)
+                  + (SELECT COUNT(*) FROM forum_post_tags fpt WHERE fpt.tag_id = t.id) AS total
+           FROM tags t
+           ORDER BY total DESC, t.name""",
+    ).fetchall()
+    return [dict(r) for r in rows]
 
 
 def _setup_fts(conn: sqlite3.Connection) -> None:

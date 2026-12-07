@@ -103,6 +103,7 @@
           <a href="/ignores" class="{{ 'active' if path.startswith('/ignores') }}">Игнор</a>
         {% endif %}
         <a href="/polls" class="{{ 'active' if path.startswith('/polls') }}">Опросы</a>
+        <a href="/tags" class="{{ 'active' if path.startswith('/tags') }}">Теги</a>
         <a href="/settings" class="{{ 'active' if path.startswith('/settings') }}">Настройки</a>
         {% if user and user.is_admin %}
           <a href="/admin" class="{{ 'active' if path.startswith('/admin') }}">⚙ Админка</a>

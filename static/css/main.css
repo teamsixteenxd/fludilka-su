@@ -1826,3 +1826,48 @@ input[type="range"]::-moz-range-thumb {
   .search-big-form { flex-direction: column; }
   .admin-row { flex-direction: column; }
 }
+
+/* ------------------------------ теги --------------------------------- */
+
+.tag-cloud {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 6px 0;
+}
+
+.tag-link {
+  display: inline-block;
+  padding: 2px 7px;
+  border: 1px solid var(--border-soft);
+  background: var(--panel-alt);
+  color: var(--link);
+  text-decoration: none;
+  font-size: 11px;
+  border-radius: 3px;
+}
+.tag-link:hover { background: var(--accent-soft); border-color: var(--accent); }
+.tag-link .tag-count {
+  margin-left: 4px;
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.tag-size-small { font-size: 10px; opacity: 0.85; }
+.tag-size-medium { font-size: 11px; }
+.tag-size-large { font-size: 12px; font-weight: bold; }
+
+.tag-chip {
+  display: inline-block;
+  margin: 1px 3px 1px 0;
+  padding: 1px 5px;
+  border: 1px solid var(--border-soft);
+  background: var(--panel-alt);
+  color: var(--link);
+  text-decoration: none;
+  font-size: 10px;
+  border-radius: 3px;
+}
+.tag-chip:hover { background: var(--accent-soft); border-color: var(--accent); }
+
+.post-tags { margin-top: 4px; }

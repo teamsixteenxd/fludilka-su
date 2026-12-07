@@ -103,7 +103,7 @@
 <div class="feed-title">Гостевая книга / стена <span class="feed-count">{{ posts|length }}</span></div>
 <div class="wall-feed">
   {% for post in posts %}
-    {{ wall_post(post, user) }}
+    {{ wall_post(post, user, post_tags) }}
   {% else %}
     <div class="empty-block">Стена пустая, как дискета в 2007-м. Оставь первую запись.</div>
   {% endfor %}

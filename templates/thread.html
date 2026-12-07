@@ -44,6 +44,13 @@
         <span class="post-date">{{ p.created_at|dt }} <span class="muted">({{ p.created_at|ago }})</span>{% if p.edited_at %} · <span class="edited-mark" title="{{ p.edited_at|dt }}">изменено</span>{% endif %}</span>
       </div>
       <div class="bb forum-post-text">{{ p.text|bbcode|safe }}</div>
+      {% if post_tags.get(p.id) %}
+        <div class="post-tags">
+          {% for t in post_tags.get(p.id) %}
+            <a href="/tag/{{ t.slug }}" class="tag-chip">#{{ t.name }}</a>
+          {% endfor %}
+        </div>
+      {% endif %}
       <div class="forum-post-foot">
         <button type="button" class="linklike quote-btn" data-post-id="{{ p.id }}">цитировать</button>
         <span class="wall-dot">·</span>
