@@ -95,6 +95,7 @@
           <a href="/friends" class="{{ 'active' if path.startswith('/friends') }}">Друзья{% if friend_requests %}<span class="nav-badge">{{ friend_requests }}</span>{% endif %}</a>
           <a href="/notifications" class="{{ 'active' if path.startswith('/notifications') }}">Уведомления{% if notifications_unread %}<span class="nav-badge">{{ notifications_unread }}</span>{% endif %}</a>
           <a href="/sessions" class="{{ 'active' if path.startswith('/sessions') }}">Сессии</a>
+          <a href="/ignores" class="{{ 'active' if path.startswith('/ignores') }}">Игнор</a>
         {% endif %}
         <a href="/polls" class="{{ 'active' if path.startswith('/polls') }}">Опросы</a>
         <a href="/settings" class="{{ 'active' if path.startswith('/settings') }}">Настройки</a>

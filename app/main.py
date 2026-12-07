@@ -246,6 +246,14 @@ def _safe_next(value: str) -> str:
     return "/"
 
 
+def _ignored_ids(conn, user_id: int) -> list[int]:
+    """Возвращает список ID пользователей в игноре у user_id."""
+    rows = conn.execute(
+        "SELECT ignored_id FROM user_ignores WHERE user_id = ?", (user_id,)
+    ).fetchall()
+    return [r["ignored_id"] for r in rows]
+
+
 @app.exception_handler(auth.AuthRequired)
 async def auth_required_handler(request: Request, _exc):
     target = "/login?next=" + quote(str(request.url.path))
@@ -918,6 +926,57 @@ def friend_remove(username: str, request: Request, user=Depends(auth.require_use
     return redirect("/friends", msg="Пользователь удалён из друзей.")
 
 
+# ---------------------------------------------------------------------------
+# Игнор пользователей
+# ---------------------------------------------------------------------------
+
+
+@app.get("/ignores")
+def ignores_page(request: Request, user=Depends(auth.require_user)):
+    with database.db() as conn:
+        ignored = conn.execute(
+            """SELECT u.id, u.username, u.avatar, i.created_at
+               FROM user_ignores i
+               JOIN users u ON u.id = i.ignored_id
+               WHERE i.user_id = ?
+               ORDER BY i.id DESC""",
+            (user["id"],),
+        ).fetchall()
+    return render(request, "ignores.html", user=user, ignored=ignored)
+
+
+@app.post("/ignores/{username}")
+def ignore_user(username: str, request: Request, user=Depends(auth.require_user)):
+    with database.db() as conn:
+        target = conn.execute(
+            "SELECT id FROM users WHERE username_lower = ?", (username.casefold(),)
+        ).fetchone()
+        if target is None or target["id"] == user["id"]:
+            raise HTTPException(status_code=404)
+        conn.execute(
+            """INSERT OR IGNORE INTO user_ignores (user_id, ignored_id, created_at)
+               VALUES (?, ?, ?)""",
+            (user["id"], target["id"], database.now_str()),
+        )
+    return redirect("/ignores", msg=f"Пользователь {username} добавлен в игнор.")
+
+
+@app.post("/ignores/{username}/remove")
+def unignore_user(username: str, request: Request, user=Depends(auth.require_user)):
+    with database.db() as conn:
+        target = conn.execute(
+            "SELECT id FROM users WHERE username_lower = ?", (username.casefold(),)
+        ).fetchone()
+        if target is None:
+            raise HTTPException(status_code=404)
+        conn.execute(
+            """DELETE FROM user_ignores
+               WHERE user_id = ? AND ignored_id = ?""",
+            (user["id"], target["id"]),
+        )
+    return redirect("/ignores", msg=f"Пользователь {username} удалён из игнора.")
+
+
 @app.get("/settings")
 def settings_page(request: Request, user=Depends(auth.require_user)):
     with database.db() as conn:
@@ -1308,10 +1367,45 @@ def forum_thread(thread_id: int, request: Request):
                 "UPDATE users SET last_forum_seen = ? WHERE id = ?",
                 (database.now_str(), user["id"]),
             )
+            # Reactions for each post
+            post_ids = [p["id"] for p in posts]
+            reactions = {}
+            if post_ids:
+                placeholders = ",".join("?" for _ in post_ids)
+                rows = conn.execute(
+                    f"""SELECT post_id, emoji, COUNT(*) AS c
+                           FROM forum_reactions
+                           WHERE post_id IN ({placeholders})
+                           GROUP BY post_id, emoji""",
+                    post_ids,
+                ).fetchall()
+                for r in rows:
+                    reactions.setdefault(r["post_id"], {})[r["emoji"]] = r["c"]
+                # User's own reactions
+                my_rows = conn.execute(
+                    f"""SELECT post_id, emoji FROM forum_reactions
+                           WHERE post_id IN ({placeholders}) AND user_id = ?""",
+                    [*post_ids, user["id"]],
+                ).fetchall()
+                my_reactions = {}
+                for r in my_rows:
+                    my_reactions.setdefault(r["post_id"], set()).add(r["emoji"])
+            else:
+                my_reactions = {}
+            # Subscription status
+            subscribed = conn.execute(
+                "SELECT 1 FROM topic_subscriptions WHERE thread_id = ? AND user_id = ?",
+                (thread_id, user["id"]),
+            ).fetchone() is not None
+        else:
+            reactions = {}
+            my_reactions = {}
+            subscribed = False
     pages = max(1, (total_posts + per_page - 1) // per_page)
     return render(
         request, "thread.html", user=user, thread=thread, posts=posts,
         page=page, pages=pages, total_posts=total_posts,
+        reactions=reactions, my_reactions=my_reactions, subscribed=subscribed,
     )
 
 
@@ -1424,6 +1518,76 @@ def forum_post_delete(post_id: int, request: Request, user=Depends(auth.require_
             conn.execute("DELETE FROM forum_threads WHERE id = ?", (thread_id,))
             return redirect("/forum", msg="Сообщение и опустевшая тема удалены.")
     return redirect(f"/forum/thread/{thread_id}", msg="Сообщение удалено.")
+
+
+@app.post("/forum/post/{post_id}/react")
+def forum_react(post_id: int, request: Request, user=Depends(auth.require_user)):
+    emoji = utils.clean_text(request.form.get("emoji", ""), 10) or "❤"
+    with database.db() as conn:
+        post = conn.execute(
+            "SELECT id, thread_id FROM forum_posts WHERE id = ?", (post_id,)
+        ).fetchone()
+        if post is None:
+            raise HTTPException(status_code=404)
+        existing = conn.execute(
+            """SELECT id FROM forum_reactions
+               WHERE post_id = ? AND user_id = ? AND emoji = ?""",
+            (post_id, user["id"], emoji),
+        ).fetchone()
+        if existing is not None:
+            conn.execute(
+                "DELETE FROM forum_reactions WHERE id = ?", (existing["id"],)
+            )
+            action = "removed"
+        else:
+            conn.execute(
+                """INSERT INTO forum_reactions (post_id, user_id, emoji, created_at)
+                   VALUES (?, ?, ?, ?)""",
+                (post_id, user["id"], emoji, database.now_str()),
+            )
+            action = "added"
+    # Notify post author
+    with database.db() as conn:
+        post_owner = conn.execute(
+            "SELECT author_id FROM forum_posts WHERE id = ?", (post_id,)
+        ).fetchone()
+        if post_owner and post_owner["author_id"] != user["id"]:
+            database.notify(
+                conn,
+                post_owner["author_id"],
+                user["id"],
+                "reaction",
+                f"{user['username']} отреагировал на ваше сообщение {emoji}",
+                f"/forum/thread/{post['thread_id']}#post-{post_id}",
+            )
+    return {"ok": True, "action": action, "emoji": emoji}
+
+
+@app.get("/forum/thread/{thread_id}/subscribe")
+def subscribe_thread(thread_id: int, request: Request, user=Depends(auth.require_user)):
+    with database.db() as conn:
+        thread = conn.execute(
+            "SELECT id FROM forum_threads WHERE id = ?", (thread_id,)
+        ).fetchone()
+        if thread is None:
+            raise HTTPException(status_code=404)
+        conn.execute(
+            """INSERT OR IGNORE INTO topic_subscriptions (thread_id, user_id, created_at)
+               VALUES (?, ?, ?)""",
+            (thread_id, user["id"], database.now_str()),
+        )
+    return redirect(f"/forum/thread/{thread_id}", msg="Подписка оформлена. Придёт уведомление о новых ответах.")
+
+
+@app.get("/forum/thread/{thread_id}/unsubscribe")
+def unsubscribe_thread(thread_id: int, request: Request, user=Depends(auth.require_user)):
+    with database.db() as conn:
+        conn.execute(
+            """DELETE FROM topic_subscriptions
+               WHERE thread_id = ? AND user_id = ?""",
+            (thread_id, user["id"]),
+        )
+    return redirect(f"/forum/thread/{thread_id}", msg="Подписка отменена.")
 
 
 @app.get("/forum/thread/{thread_id}/edit")

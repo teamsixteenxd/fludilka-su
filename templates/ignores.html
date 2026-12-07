@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Игнор — Флудилка.su{% endblock %}
+{% block content %}
+
+<div class="panel">
+  <div class="panel-head">Игнор-лист</div>
+  <div class="panel-body">
+    <div class="muted">Пользователи в игноре не будут видеть ваши посты, а вы не будете видеть theirs.</div>
+    {% if ignored %}
+      <div class="admin-table-wrap">
+        <table class="admin-table">
+          <thead><tr><th>Логин</th><th>Добавлен</th><th>Действие</th></tr></thead>
+          <tbody>
+            {% for u in ignored %}
+              <tr>
+                <td><a href="/profile/{{ u.username }}">{{ u.username }}</a></td>
+                <td>{{ u.created_at|date }}</td>
+                <td>
+                  <form action="/ignores/{{ u.username }}/remove" method="post" class="inline" data-confirm="Удалить {{ u.username }} из игнора?">
+                    <button type="submit" class="btn btn-mini btn-danger">Убрать из игнора</button>
+                  </form>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty-block">Игнор пуст. Все на месте, никто не раздражает.</div>
+    {% endif %}
+  </div>
+</div>
+
+{% endblock %}

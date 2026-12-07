@@ -48,6 +48,20 @@
         <button type="button" class="linklike quote-btn" data-post-id="{{ p.id }}">цитировать</button>
         <span class="wall-dot">·</span>
         <a class="linklike" href="#post-{{ p.id }}">ссылка</a>
+        {% if user %}
+          <span class="wall-dot">·</span>
+          <span class="reactions">
+            {% for emoji, count in (reactions.get(p.id, {})).items() %}
+              <button type="button" class="react-btn {{ 'active' if emoji in (my_reactions.get(p.id, set())) else '' }}"
+                      data-post-id="{{ p.id }}" data-emoji="{{ emoji }}">
+                {{ emoji }} <span class="react-count">{{ count }}</span>
+              </button>
+            {% endfor %}
+            <button type="button" class="react-btn react-add" data-post-id="{{ p.id }}" data-emoji="❤">
+              ❤
+            </button>
+          </span>
+        {% endif %}
         {% if user and (user.id == p.author_id or user.is_admin) %}
           <span class="wall-dot">·</span>
           <a class="linklike" href="/forum/post/{{ p.id }}/edit">редактировать</a>
@@ -57,6 +71,12 @@
         {% elif user %}
           <span class="wall-dot">·</span>
           <button type="button" class="linklike muted-link" data-report-type="forum_post" data-report-id="{{ p.id }}">пожаловаться</button>
+        {% endif %}
+        {% if user %}
+          <span class="wall-dot">·</span>
+          <a class="linklike" href="{{ '/forum/thread/' ~ thread.id ~ '/unsubscribe' if subscribed else '/forum/thread/' ~ thread.id ~ '/subscribe' }}">
+            {{ 'Отписаться' if subscribed else 'Подписаться' }}
+          </a>
         {% endif %}
       </div>
     </div>
@@ -95,5 +115,35 @@
     </div>
   </div>
 {% endif %}
+
+<script>
+document.querySelectorAll('.react-btn').forEach(function(btn) {
+  btn.addEventListener('click', function() {
+    var postId = this.dataset.postId;
+    var emoji = this.dataset.emoji;
+    fetch('/forum/post/' + postId + '/react', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: 'emoji=' + encodeURIComponent(emoji)
+    }).then(function(r) { return r.json(); }).then(function(data) {
+      if (!data.ok) return;
+      var container = btn.closest('.reactions');
+      if (!container) return;
+      // Remove existing active state for this emoji
+      container.querySelectorAll('.react-btn').forEach(function(b) {
+        if (b.dataset.emoji === emoji) b.classList.toggle('active', data.action === 'added');
+      });
+      // Update counts
+      var countSpans = container.querySelectorAll('.react-count');
+      countSpans.forEach(function(span) {
+        var b = span.closest('.react-btn');
+        if (b && b.dataset.emoji === emoji) {
+          span.textContent = parseInt(span.textContent || '0') + (data.action === 'added' ? 1 : -1);
+        }
+      });
+    });
+  });
+});
+</script>
 
 {% endblock %}
