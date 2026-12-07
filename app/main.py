@@ -393,23 +393,23 @@ def index(request: Request):
                 "UPDATE users SET last_wall_seen = ? WHERE id = ?",
                 (database.now_str(), user["id"]),
             )
-    # Tags for wall posts
-    post_tags = {}
-    if user is not None:
-        post_ids = [p["id"] for p in posts]
-        if post_ids:
-            placeholders = ",".join("?" for _ in post_ids)
-            rows = conn.execute(
-                f"""SELECT wpt.wall_post_id, t.id, t.name, t.slug
-                       FROM wall_post_tags wpt
-                       JOIN tags t ON t.id = wpt.tag_id
-                       WHERE wpt.wall_post_id IN ({placeholders})""",
-                post_ids,
-            ).fetchall()
-            for r in rows:
-                post_tags.setdefault(r["wall_post_id"], []).append(
-                    {"id": r["id"], "name": r["name"], "slug": r["slug"]}
-                )
+        # Tags for wall posts
+        post_tags = {}
+        if user is not None:
+            post_ids = [p["id"] for p in posts]
+            if post_ids:
+                placeholders = ",".join("?" for _ in post_ids)
+                rows = conn.execute(
+                    f"""SELECT wpt.wall_post_id, t.id, t.name, t.slug
+                           FROM wall_post_tags wpt
+                           JOIN tags t ON t.id = wpt.tag_id
+                           WHERE wpt.wall_post_id IN ({placeholders})""",
+                    post_ids,
+                ).fetchall()
+                for r in rows:
+                    post_tags.setdefault(r["wall_post_id"], []).append(
+                        {"id": r["id"], "name": r["name"], "slug": r["slug"]}
+                    )
     pages = max(1, (total + per_page - 1) // per_page)
     return render(
         request,
@@ -1496,10 +1496,10 @@ def forum_thread(thread_id: int, request: Request):
             reactions = {}
             my_reactions = {}
             subscribed = False
-    # Tags for each post
-    post_tags = {}
-    for p in posts:
-        post_tags[p["id"]] = database.get_tags_for_forum_post(conn, p["id"])
+        # Tags for each post
+        post_tags = {}
+        for p in posts:
+            post_tags[p["id"]] = database.get_tags_for_forum_post(conn, p["id"])
     pages = max(1, (total_posts + per_page - 1) // per_page)
     return render(
         request, "thread.html", user=user, thread=thread, posts=posts,
