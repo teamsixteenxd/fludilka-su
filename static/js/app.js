@@ -666,4 +666,50 @@
       closeLightbox();
     }
   });
+
+  /* ------------------------- клавиатурные сокращения ------------------- */
+
+  var KEYS = {
+    r: 'reply',      // ответить в тему / написать на стене
+    f: 'search',     // поиск
+    l: 'like',       // лайк текущего поста
+    q: 'quote',      // цитировать (в фокусе textarea)
+  };
+
+  document.addEventListener('keydown', function (event) {
+    if (event.repeat) return;
+    if (event.target && (event.target.tagName === 'INPUT' || event.target.tagName === 'TEXTAREA' || event.target.isContentEditable)) return;
+    var key = event.key.toLowerCase();
+    var action = KEYS[key];
+    if (!action) return;
+
+    event.preventDefault();
+
+    if (action === 'reply') {
+      var textarea = document.getElementById('reply-text') || document.querySelector('textarea[name="text"]');
+      if (textarea) {
+        textarea.focus();
+        textarea.scrollIntoView({ block: 'center' });
+      }
+    } else if (action === 'search') {
+      var searchInput = document.querySelector('input[name="q"]');
+      if (searchInput) {
+        searchInput.focus();
+        searchInput.scrollIntoView({ block: 'center' });
+      } else {
+        var link = document.querySelector('a[href="/search"]');
+        if (link) window.location.href = link.href;
+      }
+    } else if (action === 'like') {
+      var likeBtn = document.querySelector('[data-like-post]');
+      if (likeBtn && FLUDILKA.user) {
+        likeBtn.click();
+      }
+    } else if (action === 'quote') {
+      var quoteBtn = document.querySelector('.quote-btn');
+      if (quoteBtn && FLUDILKA.user) {
+        quoteBtn.click();
+      }
+    }
+  });
 })();

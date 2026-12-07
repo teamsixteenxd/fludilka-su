@@ -1871,3 +1871,11 @@ input[type="range"]::-moz-range-thumb {
 .tag-chip:hover { background: var(--accent-soft); border-color: var(--accent); }
 
 .post-tags { margin-top: 4px; }
+
+.forum-photo {
+  max-width: 300px;
+  max-height: 300px;
+  border: 1px solid var(--border);
+  margin: 4px 0;
+  display: block;
+}

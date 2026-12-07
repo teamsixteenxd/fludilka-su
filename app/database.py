@@ -527,10 +527,12 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         },
         "forum_posts": {
             "edited_at": "TEXT NOT NULL DEFAULT ''",
+            "photo": "TEXT NOT NULL DEFAULT ''",
         },
         "messages": {
             "deleted_by_sender": "INTEGER NOT NULL DEFAULT 0",
             "deleted_by_recipient": "INTEGER NOT NULL DEFAULT 0",
+            "photo": "TEXT NOT NULL DEFAULT ''",
         },
     }
     for table, columns in additions.items():

@@ -160,6 +160,23 @@ def _notify_refs(conn, text: str, actor_id: int, thread_id: int) -> None:
             )
 
 
+def _notify_wall_refs(conn, text: str, actor_id: int) -> None:
+    for raw_id in {match.group(1) for match in _REF_RE.finditer(text or "")}:
+        row = conn.execute(
+            "SELECT author_id FROM wall_posts WHERE id = ?",
+            (int(raw_id),),
+        ).fetchone()
+        if row is not None:
+            database.notify(
+                conn,
+                row["author_id"],
+                actor_id,
+                "quote",
+                "Тебя процитировали на стене",
+                f"/#wall-{raw_id}",
+            )
+
+
 def _site_stats(conn) -> dict:
     users = conn.execute("SELECT COUNT(*) AS c FROM users").fetchone()["c"]
     wall = conn.execute("SELECT COUNT(*) AS c FROM wall_posts").fetchone()["c"]
@@ -481,6 +498,7 @@ async def wall_post(
             )
         _notify_mentions(conn, text, user["id"], back + f"#wall-{post_id}")
         database.save_tags_for_entity(conn, "wall", post_id, text)
+        _notify_wall_refs(conn, text, user["id"])
 
     return redirect(back, msg="Запись опубликована.")
 
@@ -1463,17 +1481,18 @@ def forum_thread(thread_id: int, request: Request):
 
 
 @app.post("/forum/thread/{thread_id}/reply")
-def forum_reply(
+async def forum_reply(
     thread_id: int,
     request: Request,
     text: str = Form(""),
+    photo: UploadFile | None = File(None),
     user=Depends(auth.require_user),
 ):
     if not security.check_rate(request, "forum_reply", 15, 300):
         return redirect(f"/forum/thread/{thread_id}", err="Слишком часто отвечаешь. Подожди немного.")
     text = utils.clean_text(text, 20000)
     back = f"/forum/thread/{thread_id}"
-    if not text:
+    if not text and not (photo is not None and photo.filename):
         return redirect(back, err="Пустое сообщение не отправится.")
 
     hidden = _hidden_ok(user)
@@ -1488,9 +1507,23 @@ def forum_reply(
         if thread["is_closed"] and not user["is_admin"]:
             return redirect(back, err="Тема закрыта. Новые ответы запрещены.")
         now = database.now_str()
+        photo_url = ""
+        if photo is not None and photo.filename:
+            data = await photo.read()
+            try:
+                photo_url = utils.save_image_upload(
+                    data,
+                    "photos",
+                    photo.filename or "photo.jpg",
+                    max_bytes=12 * 1024 * 1024,
+                    max_size=(1600, 1600),
+                    quality=82,
+                )
+            except ValueError as exc:
+                return redirect(back, err=str(exc))
         cur = conn.execute(
-            "INSERT INTO forum_posts (thread_id, author_id, text, created_at) VALUES (?, ?, ?, ?)",
-            (thread_id, user["id"], text, now),
+            "INSERT INTO forum_posts (thread_id, author_id, text, photo, created_at) VALUES (?, ?, ?, ?, ?)",
+            (thread_id, user["id"], text, photo_url, now),
         )
         post_id = cur.lastrowid
         conn.execute("UPDATE forum_threads SET bumped_at = ? WHERE id = ?", (now, thread_id))
@@ -2339,11 +2372,12 @@ def message_compose(request: Request, user=Depends(auth.require_user)):
 
 
 @app.post("/messages/new")
-def message_send(
+async def message_send(
     request: Request,
     recipient: str = Form(""),
     subject: str = Form(""),
     body: str = Form(""),
+    photo: UploadFile | None = File(None),
     user=Depends(auth.require_user),
 ):
     if not security.check_rate(request, "mail", 20, 300):
@@ -2361,9 +2395,23 @@ def message_send(
             return redirect("/messages/new", err="Такого получателя на Флудилке нет.")
         if target["id"] == user["id"]:
             return redirect("/messages/new", err="Себе писать письма — это уже диагноз.")
+        photo_url = ""
+        if photo is not None and photo.filename:
+            data = await photo.read()
+            try:
+                photo_url = utils.save_image_upload(
+                    data,
+                    "photos",
+                    photo.filename or "photo.jpg",
+                    max_bytes=12 * 1024 * 1024,
+                    max_size=(1600, 1600),
+                    quality=82,
+                )
+            except ValueError as exc:
+                return redirect("/messages/new", err=str(exc))
         cur = conn.execute(
-            "INSERT INTO messages (sender_id, recipient_id, subject, body, is_read, created_at) VALUES (?, ?, ?, ?, 0, ?)",
-            (user["id"], target["id"], subject, body, database.now_str()),
+            "INSERT INTO messages (sender_id, recipient_id, subject, body, photo, is_read, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)",
+            (user["id"], target["id"], subject, body, photo_url, database.now_str()),
         )
         database.notify(
             conn,

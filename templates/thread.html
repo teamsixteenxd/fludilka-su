@@ -44,6 +44,13 @@
         <span class="post-date">{{ p.created_at|dt }} <span class="muted">({{ p.created_at|ago }})</span>{% if p.edited_at %} · <span class="edited-mark" title="{{ p.edited_at|dt }}">изменено</span>{% endif %}</span>
       </div>
       <div class="bb forum-post-text">{{ p.text|bbcode|safe }}</div>
+      {% if p.photo %}
+        <div class="wall-photo">
+          <a href="{{ p.photo }}" data-lightbox="{{ p.photo }}" title="Фото">
+            <img src="{{ p.photo }}" alt="Фото" class="forum-photo" loading="lazy">
+          </a>
+        </div>
+      {% endif %}
       {% if post_tags.get(p.id) %}
         <div class="post-tags">
           {% for t in post_tags.get(p.id) %}
@@ -102,10 +109,13 @@
   <div class="panel" id="reply">
     <div class="panel-head">Ответить в тему</div>
     <div class="panel-body">
-      <form action="/forum/thread/{{ thread.id }}/reply" method="post" class="thread-form">
+      <form action="/forum/thread/{{ thread.id }}/reply" method="post" enctype="multipart/form-data" class="thread-form">
         {{ bb_toolbar() }}
-        <textarea id="reply-text" name="text" rows="6" maxlength="20000" required
+        <textarea id="reply-text" name="text" rows="6" maxlength="20000"
                   placeholder="Твой ответ... Чтобы процитировать пост, нажми «цитировать» под ним."></textarea>
+        <label class="btn btn-ghost wall-photo-pick" style="margin-left:8px">📷 Фото
+          <input type="file" name="photo" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none">
+        </label>
         <div class="reply-foot">
           <span class="wall-bb-hint">[b] [i] [u] [s] [quote] [spoiler] [color=#45688E] · &gt;&gt;{{ posts[-1].id if posts else 1 }}</span>
           <button type="submit" class="btn btn-primary">Отправить ответ</button>

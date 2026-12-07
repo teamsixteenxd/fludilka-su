@@ -70,6 +70,13 @@
       </div>
     </div>
     <div class="mail-paper-body bb">{{ letter.body|bbcode|safe }}</div>
+    {% if letter.photo %}
+      <div class="wall-photo">
+        <a href="{{ letter.photo }}" data-lightbox="{{ letter.photo }}" title="Фото в письме">
+          <img src="{{ letter.photo }}" alt="Фото в письме" class="mail-photo" loading="lazy">
+        </a>
+      </div>
+    {% endif %}
     <div class="mail-paper-foot">
       <a class="btn" href="/messages">← К ящику</a>
       <a class="btn btn-primary"
@@ -85,7 +92,7 @@
   <div class="panel">
     <div class="panel-head">Написать письмо</div>
     <div class="panel-body">
-      <form action="/messages/new" method="post" class="mail-form">
+      <form action="/messages/new" method="post" enctype="multipart/form-data" class="mail-form">
         <label class="field">
           <span>Кому (логин)</span>
           <input type="text" name="recipient" maxlength="20" value="{{ to }}" required placeholder="Например, admin">
@@ -97,7 +104,13 @@
         {{ bb_toolbar() }}
         <label class="field">
           <span>Текст письма (BB-коды поддерживаются)</span>
-          <textarea name="body" rows="10" maxlength="20000" required placeholder="Здравствуй, ламповый человек..."></textarea>
+          <textarea name="body" rows="10" maxlength="20000" placeholder="Здравствуй, ламповый человек..."></textarea>
+        </label>
+        <label class="field" style="margin-top:8px">
+          <span>Вложение (фото)</span>
+          <label class="btn btn-ghost wall-photo-pick" style="display:inline-block;margin-top:4px">📷 Фото
+            <input type="file" name="photo" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none">
+          </label>
         </label>
         <div class="mail-form-foot">
           <span class="wall-bb-hint">[b] [i] [u] [s] [quote] [spoiler] [color=#45688E]</span>
