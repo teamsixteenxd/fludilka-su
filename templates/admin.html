@@ -14,6 +14,7 @@
     <a class="btn btn-mini" href="#reports">Жалобы ({{ reports|length }})</a>
     <a class="btn btn-mini" href="#users">Пользователи</a>
     <a class="btn btn-mini" href="#threads">Темы форума</a>
+    <a class="btn btn-mini" href="#audit">Аудит-лог</a>
   </div>
 </div>
 
@@ -112,6 +113,32 @@
         </div>
       {% endfor %}
     </div>
+  </div>
+</div>
+
+<div class="panel" id="audit">
+  <div class="panel-head">Аудит-лог действий <span class="panel-head-note">последние 100</span></div>
+  <div class="panel-body">
+    {% if audit %}
+      <div class="admin-table-wrap">
+        <table class="admin-table">
+          <thead><tr><th>Когда</th><th>Админ</th><th>Действие</th><th>Объект</th><th>Детали</th></tr></thead>
+          <tbody>
+            {% for a in audit %}
+              <tr>
+                <td>{{ a.created_at|ago }}</td>
+                <td>{{ a.admin_name or 'неизвестно' }}</td>
+                <td>{{ a.action }}</td>
+                <td>{{ a.target_type }} #{{ a.target_id }}</td>
+                <td class="muted">{{ a.details }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty-block">Записей аудит-лога пока нет.</div>
+    {% endif %}
   </div>
 </div>
 

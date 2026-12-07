@@ -3,6 +3,7 @@
 import asyncio
 import os
 import re
+import sqlite3
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timedelta
 from urllib.parse import quote
@@ -598,8 +599,19 @@ def login_submit(
         )
     if row["is_banned"]:
         return redirect("/login", err=row["ban_reason"] or "Аккаунт заблокирован.")
+    token = auth.make_token(row["id"])
     response = redirect(_safe_next(next_url), msg=f"С возвращением, {row['username']}!")
-    return auth.login_response(response, row["id"], request)
+    auth.login_response(response, row["id"], request, token=token)
+    client_ip = request.client.host if request.client else ""
+    with database.db() as conn:
+        auth.store_session(
+            conn,
+            row["id"],
+            token,
+            client_ip,
+            request.headers.get("user-agent", ""),
+        )
+    return response
 
 
 @app.get("/register")
@@ -656,12 +668,62 @@ def register_submit(
         "/profile/" + quote(username, safe=""),
         msg="Регистрация прошла. Добро пожаловать в 2007-й!",
     )
-    return auth.login_response(response, new_id, request)
+    token = auth.make_token(new_id)
+    auth.login_response(response, new_id, request, token=token)
+    client_ip = request.client.host if request.client else ""
+    with database.db() as conn:
+        auth.store_session(
+            conn,
+            new_id,
+            token,
+            client_ip,
+            request.headers.get("user-agent", ""),
+        )
+    return response
 
 
 @app.post("/logout")
-def logout():
-    return auth.logout_response(redirect("/", msg="Вы вышли. Приходите ещё."))
+def logout(request: Request):
+    token = request.cookies.get("fludilka_session", "")
+    response = auth.logout_response(redirect("/", msg="Вы вышли. Приходите ещё."))
+    if token:
+        with database.db() as conn:
+            auth.destroy_session(conn, token)
+    return response
+
+
+# ---------------------------------------------------------------------------
+# Сессии пользователя
+# ---------------------------------------------------------------------------
+
+
+@app.get("/sessions")
+def sessions_page(request: Request, user=Depends(auth.require_user)):
+    with database.db() as conn:
+        rows = conn.execute(
+            """SELECT id, created_at, last_used_at, ip, user_agent
+               FROM sessions WHERE user_id = ?
+               ORDER BY last_used_at DESC""",
+            (user["id"],),
+        ).fetchall()
+    return render(request, "sessions.html", user=user, sessions=rows)
+
+
+@app.post("/sessions/{session_id}/revoke")
+def revoke_session(session_id: int, request: Request, user=Depends(auth.require_user)):
+    with database.db() as conn:
+        row = conn.execute(
+            "SELECT token_hash FROM sessions WHERE id = ? AND user_id = ?",
+            (session_id, user["id"]),
+        ).fetchone()
+        if row is not None:
+            conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
+            # Если отзываем текущую сессию, удаляем куку.
+            current_token = request.cookies.get("fludilka_session", "")
+            if current_token and auth.hash_token(current_token) == row["token_hash"]:
+                response = redirect("/sessions", msg="Сессия отозвана. Вы вышли.")
+                return auth.logout_response(response)
+    return redirect("/sessions", msg="Сессия отозвана.")
 
 
 @app.get("/profile")
@@ -1471,9 +1533,15 @@ def admin_page(request: Request, user=Depends(auth.require_admin)):
                FROM forum_threads t JOIN users u ON u.id = t.author_id
                ORDER BY t.id DESC LIMIT 80"""
         ).fetchall()
+        audit = conn.execute(
+            """SELECT a.*, u.username AS admin_name
+               FROM admin_audit_log a
+               LEFT JOIN users u ON u.id = a.admin_id
+               ORDER BY a.id DESC LIMIT 100"""
+        ).fetchall()
     return render(
         request, "admin.html", user=user, stats=stats, reports=reports,
-        users=users, threads=threads, health=maintenance.disk_health(),
+        users=users, threads=threads, audit=audit, health=maintenance.disk_health(),
     )
 
 
@@ -1487,54 +1555,84 @@ def admin_ban_user(
     if user_id == user["id"]:
         return redirect("/admin", err="Себя банить не надо.")
     reason = utils.clean_text(reason, 200) or "Нарушение правил Флудилки."
+    client_ip = request.client.host if request.client else ""
     with database.db() as conn:
         conn.execute(
             "UPDATE users SET is_banned = 1, ban_reason = ? WHERE id = ?",
             (reason, user_id),
+        )
+        database.audit_log(
+            conn, user["id"], "ban", "user", user_id,
+            f"reason={reason}", client_ip,
         )
     return redirect("/admin", msg="Пользователь забанен.")
 
 
 @app.post("/admin/user/{user_id}/unban")
 def admin_unban_user(user_id: int, request: Request, user=Depends(auth.require_admin)):
+    client_ip = request.client.host if request.client else ""
     with database.db() as conn:
         conn.execute(
             "UPDATE users SET is_banned = 0, ban_reason = '' WHERE id = ?", (user_id,)
+        )
+        database.audit_log(
+            conn, user["id"], "unban", "user", user_id,
+            "", client_ip,
         )
     return redirect("/admin", msg="Пользователь разбанен.")
 
 
 @app.post("/admin/forum/thread/{thread_id}/pin")
 def admin_pin_thread(thread_id: int, request: Request, user=Depends(auth.require_admin)):
+    client_ip = request.client.host if request.client else ""
     with database.db() as conn:
         conn.execute(
             "UPDATE forum_threads SET is_pinned = CASE is_pinned WHEN 0 THEN 1 ELSE 0 END WHERE id = ?",
             (thread_id,),
+        )
+        database.audit_log(
+            conn, user["id"], "pin_thread", "thread", thread_id,
+            "", client_ip,
         )
     return redirect("/admin", msg="Закрепление темы переключено.")
 
 
 @app.post("/admin/forum/thread/{thread_id}/close")
 def admin_close_thread(thread_id: int, request: Request, user=Depends(auth.require_admin)):
+    client_ip = request.client.host if request.client else ""
     with database.db() as conn:
         conn.execute(
             "UPDATE forum_threads SET is_closed = CASE is_closed WHEN 0 THEN 1 ELSE 0 END WHERE id = ?",
             (thread_id,),
+        )
+        database.audit_log(
+            conn, user["id"], "close_thread", "thread", thread_id,
+            "", client_ip,
         )
     return redirect("/admin", msg="Закрытие темы переключено.")
 
 
 @app.post("/admin/forum/thread/{thread_id}/delete")
 def admin_delete_thread(thread_id: int, request: Request, user=Depends(auth.require_admin)):
+    client_ip = request.client.host if request.client else ""
     with database.db() as conn:
         conn.execute("DELETE FROM forum_threads WHERE id = ?", (thread_id,))
+        database.audit_log(
+            conn, user["id"], "delete_thread", "thread", thread_id,
+            "", client_ip,
+        )
     return redirect("/admin", msg="Тема удалена.")
 
 
 @app.post("/admin/report/{report_id}/resolve")
 def admin_resolve_report(report_id: int, request: Request, user=Depends(auth.require_admin)):
+    client_ip = request.client.host if request.client else ""
     with database.db() as conn:
         conn.execute("UPDATE reports SET status = 'closed' WHERE id = ?", (report_id,))
+        database.audit_log(
+            conn, user["id"], "resolve_report", "report", report_id,
+            "", client_ip,
+        )
     return redirect("/admin#reports", msg="Жалоба закрыта.")
 
 
@@ -1753,44 +1851,106 @@ def api_audio_tracks():
 # ---------------------------------------------------------------------------
 
 
+def _fts_query(query: str) -> str:
+    """Превращает обычную строку в FTS5-запрос: термы через OR для широкого поиска."""
+    terms = [t.strip() for t in query.split() if t.strip()]
+    if not terms:
+        return ""
+    escaped = [f'"{t.replace(chr(34), chr(34) + chr(34))}"' for t in terms]
+    return " OR ".join(escaped)
+
+
 @app.get("/search")
 def search_page(request: Request):
     user = auth.get_current_user(request)
     query = utils.clean_text(request.query_params.get("q", ""), 100)
     results = {"wall": [], "forum": [], "users": [], "audio": [], "polls": []}
     if query:
+        fts = _fts_query(query)
         like = f"%{query}%"
+        hidden_ok = 1 if _hidden_ok(user) else 0
         with database.db() as conn:
-            results["wall"] = conn.execute(
-                """SELECT w.id, w.text, w.created_at, u.username
-                   FROM wall_posts w JOIN users u ON u.id = w.author_id
-                   WHERE w.text LIKE ? ORDER BY w.id DESC LIMIT 20""",
-                (like,),
-            ).fetchall()
-            results["forum"] = conn.execute(
-                """SELECT p.id, p.text, p.created_at, p.thread_id, t.title, u.username
-                   FROM forum_posts p JOIN users u ON u.id = p.author_id
-                   JOIN forum_threads t ON t.id = p.thread_id
-                   JOIN forum_sections s ON s.id = t.section_id
-                   WHERE p.text LIKE ? AND (s.is_hidden = 0 OR ?)
-                   ORDER BY p.id DESC LIMIT 20""",
-                (like, 1 if _hidden_ok(user) else 0),
-            ).fetchall()
-            results["users"] = conn.execute(
-                """SELECT id, username, avatar, status FROM users
-                   WHERE username LIKE ? OR status LIKE ? ORDER BY username LIMIT 20""",
-                (like, like),
-            ).fetchall()
-            results["audio"] = conn.execute(
-                """SELECT a.id, a.artist, a.title, a.filename, u.username
-                   FROM audio_tracks a JOIN users u ON u.id = a.user_id
-                   WHERE a.artist LIKE ? OR a.title LIKE ? ORDER BY a.id DESC LIMIT 20""",
-                (like, like),
-            ).fetchall()
-            results["polls"] = conn.execute(
-                "SELECT * FROM polls WHERE question LIKE ? ORDER BY id DESC LIMIT 10",
-                (like,),
-            ).fetchall()
+            use_fts = True
+            try:
+                conn.execute("SELECT count(*) FROM fts_wall_posts LIMIT 1")
+            except sqlite3.OperationalError:
+                use_fts = False
+
+            if use_fts and fts:
+                results["wall"] = conn.execute(
+                    """SELECT w.id, w.text, w.created_at, u.username
+                       FROM fts_wall_posts f
+                       JOIN wall_posts w ON w.id = f.rowid
+                       JOIN users u ON u.id = w.author_id
+                       WHERE fts_wall_posts MATCH ?
+                       ORDER BY w.id DESC LIMIT 20""",
+                    (fts,),
+                ).fetchall()
+                results["forum"] = conn.execute(
+                    """SELECT p.id, p.text, p.created_at, p.thread_id, t.title, u.username
+                       FROM fts_forum_posts f
+                       JOIN forum_posts p ON p.id = f.rowid
+                       JOIN users u ON u.id = p.author_id
+                       JOIN forum_threads t ON t.id = p.thread_id
+                       JOIN forum_sections s ON s.id = t.section_id
+                       WHERE fts_forum_posts MATCH ? AND (s.is_hidden = 0 OR ?)
+                       ORDER BY p.id DESC LIMIT 20""",
+                    (fts, hidden_ok),
+                ).fetchall()
+                results["users"] = conn.execute(
+                    """SELECT id, username, avatar, status FROM fts_users f
+                       JOIN users u ON u.id = f.rowid
+                       WHERE fts_users MATCH ?
+                       ORDER BY username LIMIT 20""",
+                    (fts,),
+                ).fetchall()
+                results["audio"] = conn.execute(
+                    """SELECT a.id, a.artist, a.title, a.filename, u.username
+                       FROM fts_audio_tracks f
+                       JOIN audio_tracks a ON a.id = f.rowid
+                       JOIN users u ON u.id = a.user_id
+                       WHERE fts_audio_tracks MATCH ?
+                       ORDER BY a.id DESC LIMIT 20""",
+                    (fts,),
+                ).fetchall()
+                results["polls"] = conn.execute(
+                    """SELECT p.* FROM fts_polls f
+                       JOIN polls p ON p.id = f.rowid
+                       WHERE fts_polls MATCH ?
+                       ORDER BY p.id DESC LIMIT 10""",
+                    (fts,),
+                ).fetchall()
+            else:
+                results["wall"] = conn.execute(
+                    """SELECT w.id, w.text, w.created_at, u.username
+                       FROM wall_posts w JOIN users u ON u.id = w.author_id
+                       WHERE w.text LIKE ? ORDER BY w.id DESC LIMIT 20""",
+                    (like,),
+                ).fetchall()
+                results["forum"] = conn.execute(
+                    """SELECT p.id, p.text, p.created_at, p.thread_id, t.title, u.username
+                       FROM forum_posts p JOIN users u ON u.id = p.author_id
+                       JOIN forum_threads t ON t.id = p.thread_id
+                       JOIN forum_sections s ON s.id = t.section_id
+                       WHERE p.text LIKE ? AND (s.is_hidden = 0 OR ?)
+                       ORDER BY p.id DESC LIMIT 20""",
+                    (like, hidden_ok),
+                ).fetchall()
+                results["users"] = conn.execute(
+                    """SELECT id, username, avatar, status FROM users
+                       WHERE username LIKE ? OR status LIKE ? ORDER BY username LIMIT 20""",
+                    (like, like),
+                ).fetchall()
+                results["audio"] = conn.execute(
+                    """SELECT a.id, a.artist, a.title, a.filename, u.username
+                       FROM audio_tracks a JOIN users u ON u.id = a.user_id
+                       WHERE a.artist LIKE ? OR a.title LIKE ? ORDER BY a.id DESC LIMIT 20""",
+                    (like, like),
+                ).fetchall()
+                results["polls"] = conn.execute(
+                    "SELECT * FROM polls WHERE question LIKE ? ORDER BY id DESC LIMIT 10",
+                    (like,),
+                ).fetchall()
     return render(request, "search.html", user=user, query=query, results=results)
 
 

@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Сессии — Флудилка.su{% endblock %}
+{% block content %}
+
+<div class="panel">
+  <div class="panel-head">Активные сессии</div>
+  <div class="panel-body">
+    <div class="muted">Список ваших сессий. Можно отозвать любую — её кука станет недействительной.</div>
+    {% if sessions %}
+      <div class="admin-table-wrap">
+        <table class="admin-table">
+          <thead>
+            <tr><th>Создана</th><th>Последняя активность</th><th>IP</th><th>User-Agent</th><th>Действие</th></tr>
+          </thead>
+          <tbody>
+            {% for s in sessions %}
+              <tr>
+                <td>{{ s.created_at|date }}</td>
+                <td>{{ s.last_used_at|date }}</td>
+                <td class="muted">{{ s.ip or '—' }}</td>
+                <td class="muted">{{ s.user_agent or '—' }}</td>
+                <td>
+                  <form action="/sessions/{{ s.id }}/revoke" method="post" class="inline" data-confirm="Отозвать эту сессию?">
+                    <button type="submit" class="btn btn-mini btn-danger">Отозвать</button>
+                  </form>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty-block">Активных сессий не найдено.</div>
+    {% endif %}
+  </div>
+</div>
+
+{% endblock %}

@@ -1,8 +1,10 @@
 """Аутентификация: bcrypt-пароли, подписанные cookies, текущий пользователь."""
 
 import datetime
+import hashlib
 import os
 import secrets
+import sqlite3
 
 from fastapi import HTTPException, Request, Response
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
@@ -79,6 +81,20 @@ def get_current_user(request: Request):
         uid = parse_token(token)
         if uid:
             with database.db() as conn:
+                session_uid = validate_session(conn, token, request.client.host if request.client else "")
+                if session_uid is None:
+                    # Сессии ещё нет в БД (вошли до обновления) — создаём её на лету.
+                    store_session(
+                        conn,
+                        uid,
+                        token,
+                        request.client.host if request.client else "",
+                        request.headers.get("user-agent", ""),
+                    )
+                    session_uid = uid
+                if session_uid != uid:
+                    request.state.current_user = None
+                    return None
                 user = conn.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
                 if user is not None:
                     last_seen = user["last_seen"]
@@ -112,10 +128,12 @@ async def require_admin(request: Request):
     return user
 
 
-def login_response(response: Response, user_id: int, request: Request | None = None) -> Response:
+def login_response(response: Response, user_id: int, request: Request | None = None, token: str | None = None) -> Response:
+    if token is None:
+        token = make_token(user_id)
     response.set_cookie(
         COOKIE_NAME,
-        make_token(user_id),
+        token,
         max_age=MAX_AGE,
         httponly=True,
         samesite="lax",
@@ -128,3 +146,56 @@ def login_response(response: Response, user_id: int, request: Request | None = N
 def logout_response(response: Response) -> Response:
     response.delete_cookie(COOKIE_NAME, path="/")
     return response
+
+
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def store_session(
+    conn: sqlite3.Connection,
+    user_id: int,
+    token: str,
+    ip: str,
+    user_agent: str,
+) -> None:
+    """Сохраняет сессию в базе для последующего отзыва и просмотра."""
+    conn.execute(
+        """INSERT INTO sessions
+           (user_id, token_hash, created_at, last_used_at, ip, user_agent)
+           VALUES (?, ?, ?, ?, ?, ?)""",
+        (
+            user_id,
+            hash_token(token),
+            database.now_str(),
+            database.now_str(),
+            ip,
+            user_agent,
+        ),
+    )
+
+
+def validate_session(
+    conn: sqlite3.Connection,
+    token: str,
+    ip: str,
+) -> int | None:
+    """Проверяет сессию по токену. Обновляет last_used_at. Возвращает user_id или None."""
+    token_hash = hash_token(token)
+    row = conn.execute(
+        "SELECT id, user_id FROM sessions WHERE token_hash = ?", (token_hash,)
+    ).fetchone()
+    if row is None:
+        return None
+    conn.execute(
+        "UPDATE sessions SET last_used_at = ? WHERE id = ?",
+        (database.now_str(), row["id"]),
+    )
+    return int(row["user_id"])
+
+
+def destroy_session(conn: sqlite3.Connection, token: str) -> None:
+    """Удаляет сессию из базы (отзыв)."""
+    conn.execute(
+        "DELETE FROM sessions WHERE token_hash = ?", (hash_token(token),)
+    )

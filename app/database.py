@@ -211,6 +211,59 @@ CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, is_r
 CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status, id);
 CREATE INDEX IF NOT EXISTS idx_friendships_user ON friendships(user_id, status);
 CREATE INDEX IF NOT EXISTS idx_poll_options ON poll_options(poll_id, sort_order);
+
+CREATE TABLE IF NOT EXISTS admin_audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    admin_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    action TEXT NOT NULL,
+    target_type TEXT NOT NULL DEFAULT '',
+    target_id INTEGER NOT NULL DEFAULT 0,
+    details TEXT NOT NULL DEFAULT '',
+    ip TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_audit_admin ON admin_audit_log(admin_id, created_at);
+
+CREATE TABLE IF NOT EXISTS user_ignores (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    ignored_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    UNIQUE(user_id, ignored_id)
+);
+CREATE INDEX IF NOT EXISTS idx_ignores_user ON user_ignores(user_id);
+
+CREATE TABLE IF NOT EXISTS forum_reactions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    post_id INTEGER NOT NULL REFERENCES forum_posts(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    emoji TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    UNIQUE(post_id, user_id, emoji)
+);
+CREATE INDEX IF NOT EXISTS idx_reactions_post ON forum_reactions(post_id);
+
+CREATE TABLE IF NOT EXISTS topic_subscriptions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    thread_id INTEGER NOT NULL REFERENCES forum_threads(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    UNIQUE(thread_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_subscriptions_thread ON topic_subscriptions(thread_id);
+CREATE INDEX IF NOT EXISTS idx_subscriptions_user ON topic_subscriptions(user_id);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    last_used_at TEXT NOT NULL,
+    ip TEXT NOT NULL DEFAULT '',
+    user_agent TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token_hash);
 """
 
 SECTIONS = [
@@ -468,6 +521,52 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
             if name not in existing:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
 
+    # Новые таблицы для функционала (создаются, если ещё не exist).
+    new_tables = [
+        """CREATE TABLE IF NOT EXISTS admin_audit_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            admin_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            action TEXT NOT NULL,
+            target_type TEXT NOT NULL DEFAULT '',
+            target_id INTEGER NOT NULL DEFAULT 0,
+            details TEXT NOT NULL DEFAULT '',
+            ip TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        )""",
+        """CREATE TABLE IF NOT EXISTS user_ignores (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            ignored_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            created_at TEXT NOT NULL,
+            UNIQUE(user_id, ignored_id)
+        )""",
+        """CREATE TABLE IF NOT EXISTS forum_reactions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            post_id INTEGER NOT NULL REFERENCES forum_posts(id) ON DELETE CASCADE,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            emoji TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            UNIQUE(post_id, user_id, emoji)
+        )""",
+        """CREATE TABLE IF NOT EXISTS topic_subscriptions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            thread_id INTEGER NOT NULL REFERENCES forum_threads(id) ON DELETE CASCADE,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            created_at TEXT NOT NULL,
+            UNIQUE(thread_id, user_id)
+        )""",
+    ]
+    for ddl in new_tables:
+        conn.execute(ddl)
+
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_admin ON admin_audit_log(admin_id, created_at)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_ignores_user ON user_ignores(user_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_reactions_post ON forum_reactions(post_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_subscriptions_thread ON topic_subscriptions(thread_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_subscriptions_user ON topic_subscriptions(user_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token_hash)")
+
 
 def notify(conn: sqlite3.Connection, user_id: int, actor_id: int | None, kind: str, text: str, url: str = "") -> None:
     """Создаёт уведомление, не уведомляя пользователя о своих же действиях."""
@@ -480,11 +579,124 @@ def notify(conn: sqlite3.Connection, user_id: int, actor_id: int | None, kind: s
     )
 
 
+def _setup_fts(conn: sqlite3.Connection) -> None:
+    """Создаёт FTS5-виртуальные таблицы и триггеры для поиска."""
+    try:
+        conn.executescript("""
+        CREATE VIRTUAL TABLE IF NOT EXISTS fts_wall_posts USING fts5(
+            text, content='wall_posts', content_rowid='id'
+        );
+        CREATE VIRTUAL TABLE IF NOT EXISTS fts_forum_posts USING fts5(
+            text, content='forum_posts', content_rowid='id'
+        );
+        CREATE VIRTUAL TABLE IF NOT EXISTS fts_users USING fts5(
+            username, status, content='users', content_rowid='id'
+        );
+        CREATE VIRTUAL TABLE IF NOT EXISTS fts_audio_tracks USING fts5(
+            artist, title, content='audio_tracks', content_rowid='id'
+        );
+        CREATE VIRTUAL TABLE IF NOT EXISTS fts_polls USING fts5(
+            question, content='polls', content_rowid='id'
+        );
+        """)
+    except sqlite3.OperationalError:
+        # FTS5 не доступен в этой сборке SQLite — поиск останется на LIKE.
+        return
+
+    # Триггеры для синхронизации FTS с исходными таблицами.
+    triggers = [
+        """CREATE TRIGGER IF NOT EXISTS fts_wall_ai AFTER INSERT ON wall_posts BEGIN
+            INSERT INTO fts_wall_posts(rowid, text) VALUES (new.id, new.text);
+        END""",
+        """CREATE TRIGGER IF NOT EXISTS fts_wall_ad AFTER DELETE ON wall_posts BEGIN
+            INSERT INTO fts_wall_posts(fts_wall_posts, rowid, text) VALUES('delete', old.id, old.text);
+        END""",
+        """CREATE TRIGGER IF NOT EXISTS fts_wall_au AFTER UPDATE ON wall_posts BEGIN
+            INSERT INTO fts_wall_posts(fts_wall_posts, rowid, text) VALUES('delete', old.id, old.text);
+            INSERT INTO fts_wall_posts(rowid, text) VALUES (new.id, new.text);
+        END""",
+        """CREATE TRIGGER IF NOT EXISTS fts_forum_ai AFTER INSERT ON forum_posts BEGIN
+            INSERT INTO fts_forum_posts(rowid, text) VALUES (new.id, new.text);
+        END""",
+        """CREATE TRIGGER IF NOT EXISTS fts_forum_ad AFTER DELETE ON forum_posts BEGIN
+            INSERT INTO fts_forum_posts(fts_forum_posts, rowid, text) VALUES('delete', old.id, old.text);
+        END""",
+        """CREATE TRIGGER IF NOT EXISTS fts_forum_au AFTER UPDATE ON forum_posts BEGIN
+            INSERT INTO fts_forum_posts(fts_forum_posts, rowid, text) VALUES('delete', old.id, old.text);
+            INSERT INTO fts_forum_posts(rowid, text) VALUES (new.id, new.text);
+        END""",
+        """CREATE TRIGGER IF NOT EXISTS fts_users_ai AFTER INSERT ON users BEGIN
+            INSERT INTO fts_users(rowid, username, status) VALUES (new.id, new.username, new.status);
+        END""",
+        """CREATE TRIGGER IF NOT EXISTS fts_users_ad AFTER DELETE ON users BEGIN
+            INSERT INTO fts_users(fts_users, rowid, username, status) VALUES('delete', old.id, old.username, old.status);
+        END""",
+        """CREATE TRIGGER IF NOT EXISTS fts_users_au AFTER UPDATE ON users BEGIN
+            INSERT INTO fts_users(fts_users, rowid, username, status) VALUES('delete', old.id, old.username, old.status);
+            INSERT INTO fts_users(rowid, username, status) VALUES (new.id, new.username, new.status);
+        END""",
+        """CREATE TRIGGER IF NOT EXISTS fts_audio_ai AFTER INSERT ON audio_tracks BEGIN
+            INSERT INTO fts_audio_tracks(rowid, artist, title) VALUES (new.id, new.artist, new.title);
+        END""",
+        """CREATE TRIGGER IF NOT EXISTS fts_audio_ad AFTER DELETE ON audio_tracks BEGIN
+            INSERT INTO fts_audio_tracks(fts_audio_tracks, rowid, artist, title) VALUES('delete', old.id, old.artist, old.title);
+        END""",
+        """CREATE TRIGGER IF NOT EXISTS fts_audio_au AFTER UPDATE ON audio_tracks BEGIN
+            INSERT INTO fts_audio_tracks(fts_audio_tracks, rowid, artist, title) VALUES('delete', old.id, old.artist, old.title);
+            INSERT INTO fts_audio_tracks(rowid, artist, title) VALUES (new.id, new.artist, new.title);
+        END""",
+        """CREATE TRIGGER IF NOT EXISTS fts_polls_ai AFTER INSERT ON polls BEGIN
+            INSERT INTO fts_polls(rowid, question) VALUES (new.id, new.question);
+        END""",
+        """CREATE TRIGGER IF NOT EXISTS fts_polls_ad AFTER DELETE ON polls BEGIN
+            INSERT INTO fts_polls(fts_polls, rowid, question) VALUES('delete', old.id, old.question);
+        END""",
+        """CREATE TRIGGER IF NOT EXISTS fts_polls_au AFTER UPDATE ON polls BEGIN
+            INSERT INTO fts_polls(fts_polls, rowid, question) VALUES('delete', old.id, old.question);
+            INSERT INTO fts_polls(rowid, question) VALUES (new.id, new.question);
+        END""",
+    ]
+    for ddl in triggers:
+        try:
+            conn.execute(ddl)
+        except sqlite3.OperationalError:
+            pass
+
+    # Заполняем FTS существующими данными (если таблицы только что созданы).
+    try:
+        conn.execute("INSERT INTO fts_wall_posts(fts_wall_posts) VALUES('rebuild')")
+        conn.execute("INSERT INTO fts_forum_posts(fts_forum_posts) VALUES('rebuild')")
+        conn.execute("INSERT INTO fts_users(fts_users) VALUES('rebuild')")
+        conn.execute("INSERT INTO fts_audio_tracks(fts_audio_tracks) VALUES('rebuild')")
+        conn.execute("INSERT INTO fts_polls(fts_polls) VALUES('rebuild')")
+    except sqlite3.OperationalError:
+        pass
+
+
+def audit_log(
+    conn: sqlite3.Connection,
+    admin_id: int,
+    action: str,
+    target_type: str = "",
+    target_id: int = 0,
+    details: str = "",
+    ip: str = "",
+) -> None:
+    """Записывает действие администратора в аудит-лог."""
+    conn.execute(
+        """INSERT INTO admin_audit_log
+           (admin_id, action, target_type, target_id, details, ip, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        (admin_id, action, target_type, target_id, details, ip, now_str()),
+    )
+
+
 def init_db() -> None:
     """Создаёт таблицы, разделы форума и демо-данные (однократно)."""
     ensure_dirs()
     with db() as conn:
         conn.executescript(SCHEMA)
         _migrate_schema(conn)
+        _setup_fts(conn)
         _seed_sections(conn)
         _seed_demo(conn)
