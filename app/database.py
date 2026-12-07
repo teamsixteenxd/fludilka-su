@@ -593,9 +593,51 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
             tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
             PRIMARY KEY (forum_post_id, tag_id)
         )""",
+        """CREATE TABLE IF NOT EXISTS post_edit_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            post_type TEXT NOT NULL DEFAULT 'wall',
+            post_id INTEGER NOT NULL,
+            old_text TEXT NOT NULL DEFAULT '',
+            new_text TEXT NOT NULL DEFAULT '',
+            edited_by INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            edited_at TEXT NOT NULL
+        )""",
+        """CREATE TABLE IF NOT EXISTS webhooks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            url TEXT NOT NULL,
+            events TEXT NOT NULL DEFAULT '',
+            description TEXT NOT NULL DEFAULT '',
+            is_active INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL
+        )""",
+        """CREATE TABLE IF NOT EXISTS scheduled_posts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            author_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            owner_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+            text TEXT NOT NULL DEFAULT '',
+            photo TEXT NOT NULL DEFAULT '',
+            album TEXT NOT NULL DEFAULT '',
+            publish_at TEXT NOT NULL,
+            published INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        )""",
     ]
     for ddl in new_tables:
         conn.execute(ddl)
+
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_admin ON admin_audit_log(admin_id, created_at)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_ignores_user ON user_ignores(user_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_reactions_post ON forum_reactions(post_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_subscriptions_thread ON topic_subscriptions(thread_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_subscriptions_user ON topic_subscriptions(user_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token_hash)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_tags_slug ON tags(slug)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_wall_post_tags_tag ON wall_post_tags(tag_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_forum_post_tags_tag ON forum_post_tags(tag_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_edit_history_post ON post_edit_history(post_type, post_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_webhooks_active ON webhooks(is_active)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_scheduled_publish ON scheduled_posts(publish_at, published)")
 
     conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_admin ON admin_audit_log(admin_id, created_at)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_ignores_user ON user_ignores(user_id)")
@@ -745,6 +787,61 @@ def get_all_tags(conn: sqlite3.Connection) -> list[dict]:
            ORDER BY total DESC, t.name""",
     ).fetchall()
     return [dict(r) for r in rows]
+
+
+def get_active_webhooks(conn: sqlite3.Connection, event: str) -> list[dict]:
+    """Возвращает активные вебхуки, подписанные на событие."""
+    pattern = "%,{},%".format(event)
+    rows = conn.execute(
+        """SELECT id, url, events, description FROM webhooks
+           WHERE is_active = 1 AND (',' || events || ',') LIKE ?""",
+        (pattern,),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+import urllib.request
+import json as _json
+
+
+def send_webhook(url: str, payload: dict) -> None:
+    """Отправляет вебхук (не блокирует основной поток критично)."""
+    try:
+        data = _json.dumps(payload).encode("utf-8")
+        req = urllib.request.Request(
+            url,
+            data=data,
+            headers={"Content-Type": "application/json", "User-Agent": "FludilkaWebhook/1.0"},
+            method="POST",
+        )
+        urllib.request.urlopen(req, timeout=5)
+    except Exception:
+        pass
+
+
+def publish_due_scheduled_posts(conn: sqlite3.Connection) -> int:
+    """Опубликовывает запланированные посты, время которых наступило. Возвращает количество опубликованных."""
+    now = now_str()
+    due = conn.execute(
+        """SELECT id, author_id, owner_id, text, photo, album
+           FROM scheduled_posts
+           WHERE published = 0 AND publish_at <= ?
+           ORDER BY id ASC""",
+        (now,),
+    ).fetchall()
+    count = 0
+    for row in due:
+        conn.execute(
+            """INSERT INTO wall_posts
+               (author_id, owner_id, text, photo, album, created_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (row["author_id"], row["owner_id"], row["text"], row["photo"], row["album"], row["publish_at"]),
+        )
+        conn.execute(
+            "UPDATE scheduled_posts SET published = 1 WHERE id = ?", (row["id"],)
+        )
+        count += 1
+    return count
 
 
 def _setup_fts(conn: sqlite3.Connection) -> None:

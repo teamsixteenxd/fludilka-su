@@ -7,12 +7,46 @@
   <div class="panel-head">Поиск по Флудилке</div>
   <div class="panel-body">
     <form action="/search" method="get" class="search-big-form">
-      <input type="search" name="q" value="{{ query }}" maxlength="100" placeholder="Что ищем? Например, nightcore или Lena2007" autofocus>
+      <input type="search" name="q" value="{{ query }}" maxlength="100" placeholder="Что ищем? Например, nightcore или Lena2007" autofocus list="suggest-list">
+      <datalist id="suggest-list"></datalist>
       <button type="submit" class="btn btn-primary">Найти</button>
     </form>
     {% if query %}<div class="muted search-note">Результаты по запросу «{{ query }}»</div>{% endif %}
   </div>
 </div>
+
+<script>
+  var input = document.querySelector('input[name="q"]');
+  var datalist = document.getElementById('suggest-list');
+  var timer = null;
+  input.addEventListener('input', function () {
+    clearTimeout(timer);
+    var q = input.value.trim();
+    if (q.length < 2) {
+      datalist.innerHTML = '';
+      return;
+    }
+    timer = setTimeout(function () {
+      fetch('/api/search/suggest?q=' + encodeURIComponent(q), { credentials: 'same-origin' })
+        .then(function (r) { return r.json(); })
+        .then(function (items) {
+          datalist.innerHTML = '';
+          items.forEach(function (item) {
+            var opt = document.createElement('option');
+            opt.value = item.label;
+            opt.dataset.url = item.url;
+            datalist.appendChild(opt);
+          });
+        });
+    }, 300);
+  });
+  input.addEventListener('change', function () {
+    var opt = Array.from(datalist.options).find(function (o) { return o.value === input.value; });
+    if (opt && opt.dataset.url) {
+      window.location.href = opt.dataset.url;
+    }
+  });
+</script>
 
 {% if query %}
   {% if results.users %}

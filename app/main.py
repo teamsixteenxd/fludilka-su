@@ -320,6 +320,8 @@ def offline_page(request: Request):
 @app.get("/")
 def index(request: Request):
     user = auth.get_current_user(request)
+    with database.db() as conn:
+        database.publish_due_scheduled_posts(conn)
     try:
         page = max(1, int(request.query_params.get("page", "1")))
     except ValueError:
@@ -435,6 +437,7 @@ async def wall_post(
     wall: str = Form(""),
     album: str = Form(""),
     photo: UploadFile | None = File(None),
+    publish_at: str = Form(""),
     user=Depends(auth.require_user),
 ):
     if not security.check_rate(request, "wall", 10, 60):
@@ -479,28 +482,48 @@ async def wall_post(
             except ValueError as exc:
                 return redirect(back, err=str(exc))
 
-        cur = conn.execute(
-            "INSERT INTO wall_posts (author_id, owner_id, text, graffiti, audio, photo, album, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (user["id"], owner_id, text, graffiti, audio, photo_url, album, database.now_str()),
-        )
-        post_id = cur.lastrowid
-        rating_add = 1 + (2 if graffiti else 0) + (1 if audio else 0) + (2 if photo_url else 0)
-        conn.execute("UPDATE users SET rating = rating + ? WHERE id = ?", (rating_add, user["id"]))
-        if owner_id:
-            database.notify(
-                conn,
-                owner_id,
-                user["id"],
-                "wall",
-                f"{user['username']} оставил запись на твоей стене",
-                back + f"#wall-{post_id}",
-            )
-        _notify_mentions(conn, text, user["id"], back + f"#wall-{post_id}")
-        database.save_tags_for_entity(conn, "wall", post_id, text)
-        _notify_wall_refs(conn, text, user["id"])
+        publish_at_clean = ""
+        if publish_at.strip():
+            from datetime import datetime as _dt
+            try:
+                _dt.strptime(publish_at.strip(), "%Y-%m-%d %H:%M")
+                publish_at_clean = publish_at.strip()
+            except ValueError:
+                pass
 
-    return redirect(back, msg="Запись опубликована.")
+        if publish_at_clean:
+            cur = conn.execute(
+                """INSERT INTO scheduled_posts
+                   (author_id, owner_id, text, photo, album, publish_at, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (user["id"], owner_id, text, photo_url, album, publish_at_clean, database.now_str()),
+            )
+            post_id = cur.lastrowid
+            msg = "Запись запланирована на " + publish_at_clean
+        else:
+            cur = conn.execute(
+                "INSERT INTO wall_posts (author_id, owner_id, text, graffiti, audio, photo, album, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (user["id"], owner_id, text, graffiti, audio, photo_url, album, database.now_str()),
+            )
+            post_id = cur.lastrowid
+            rating_add = 1 + (2 if graffiti else 0) + (1 if audio else 0) + (2 if photo_url else 0)
+            conn.execute("UPDATE users SET rating = rating + ? WHERE id = ?", (rating_add, user["id"]))
+            if owner_id:
+                database.notify(
+                    conn,
+                    owner_id,
+                    user["id"],
+                    "wall",
+                    f"{user['username']} оставил запись на твоей стене",
+                    back + f"#wall-{post_id}",
+                )
+            _notify_mentions(conn, text, user["id"], back + f"#wall-{post_id}")
+            database.save_tags_for_entity(conn, "wall", post_id, text)
+            _notify_wall_refs(conn, text, user["id"])
+            msg = "Запись опубликована."
+
+    return redirect(back, msg=msg)
 
 
 @app.post("/wall/{post_id}/delete")
@@ -567,6 +590,12 @@ def wall_edit_save(
         conn.execute(
             "UPDATE wall_posts SET text = ?, album = ?, edited_at = ? WHERE id = ?",
             (text, album, database.now_str(), post_id),
+        )
+        conn.execute(
+            """INSERT INTO post_edit_history
+               (post_type, post_id, old_text, new_text, edited_by, edited_at)
+               VALUES ('wall', ?, ?, ?, ?, ?)""",
+            (post_id, post["text"], text, user["id"], database.now_str()),
         )
         owner = conn.execute(
             "SELECT username FROM users WHERE id = ?", (post["owner_id"],)
@@ -1580,6 +1609,12 @@ def forum_post_edit_save(
             "UPDATE forum_posts SET text = ?, edited_at = ? WHERE id = ?",
             (text, database.now_str(), post_id),
         )
+        conn.execute(
+            """INSERT INTO post_edit_history
+               (post_type, post_id, old_text, new_text, edited_by, edited_at)
+               VALUES ('forum', ?, ?, ?, ?, ?)""",
+            (post_id, post["text"], text, user["id"], database.now_str()),
+        )
     return redirect(f"/forum/thread/{post['thread_id']}#post-{post_id}", msg="Сообщение обновлено.")
 
 
@@ -1816,6 +1851,11 @@ def admin_ban_user(
             conn, user["id"], "ban", "user", user_id,
             f"reason={reason}", client_ip,
         )
+        for wh in database.get_active_webhooks(conn, "ban"):
+            database.send_webhook(
+                wh["url"],
+                {"event": "ban", "admin": user["username"], "user_id": user_id, "reason": reason},
+            )
     return redirect("/admin", msg="Пользователь забанен.")
 
 
@@ -1879,11 +1919,19 @@ def admin_delete_thread(thread_id: int, request: Request, user=Depends(auth.requ
 def admin_resolve_report(report_id: int, request: Request, user=Depends(auth.require_admin)):
     client_ip = request.client.host if request.client else ""
     with database.db() as conn:
+        report = conn.execute("SELECT * FROM reports WHERE id = ?", (report_id,)).fetchone()
         conn.execute("UPDATE reports SET status = 'closed' WHERE id = ?", (report_id,))
         database.audit_log(
             conn, user["id"], "resolve_report", "report", report_id,
             "", client_ip,
         )
+        if report:
+            for wh in database.get_active_webhooks(conn, "report"):
+                database.send_webhook(
+                    wh["url"],
+                    {"event": "report_resolved", "admin": user["username"], "report_id": report_id,
+                     "target_type": report["target_type"], "target_id": report["target_id"]},
+                )
     return redirect("/admin#reports", msg="Жалоба закрыта.")
 
 
@@ -2136,6 +2184,28 @@ def tag_page(request: Request, slug: str):
         wall_posts=wall_posts,
         forum_posts=forum_posts,
     )
+
+
+@app.get("/api/search/suggest")
+def search_suggest(request: Request):
+    q = utils.clean_text(request.query_params.get("q", ""), 50)
+    suggestions = []
+    if len(q) >= 2:
+        like = f"%{q}%"
+        with database.db() as conn:
+            users = conn.execute(
+                "SELECT username FROM users WHERE username LIKE ? LIMIT 5",
+                (like,),
+            ).fetchall()
+            tags = conn.execute(
+                "SELECT name FROM tags WHERE name LIKE ? LIMIT 5",
+                (like,),
+            ).fetchall()
+            for u in users:
+                suggestions.append({"type": "user", "label": u["username"], "url": f"/profile/{u['username']}"})
+            for t in tags:
+                suggestions.append({"type": "tag", "label": f"#{t['name']}", "url": f"/tag/{t['name'].lower()}"})
+    return JSONResponse(suggestions)
 
 
 @app.get("/search")
